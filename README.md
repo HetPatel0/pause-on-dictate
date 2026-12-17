@@ -58,8 +58,7 @@ Click the extension's toolbar button to choose what unmuting does:
 - **Pause the music:** it resumes when you mute again. Handy for casual
   calls where you listen most of the time.
 - **Stop the music:** it stays off after you mute. Handy for client calls
-  where you play music while waiting and want it gone once you say hello. The
-  button shows STOP while this mode is on.
+  where you play music while waiting and want it gone once you say hello.
 
 ## Something not working?
 

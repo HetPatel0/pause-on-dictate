@@ -50,8 +50,6 @@ function setTab(tabId, on, detail) {
 }
 
 function showMode(mode) {
-  chrome.action.setBadgeText({ text: mode === "stop" ? "STOP" : "" });
-  chrome.action.setBadgeBackgroundColor({ color: "#b3261e" });
   chrome.action.setTitle({
     title: mode === "stop"
       ? "pause-on-dictate: unmuting stops the music"
