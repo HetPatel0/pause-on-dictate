@@ -1,6 +1,8 @@
-# dictation-media-pause
+# pause-on-dictate
 
 Pause your music while you dictate, and pick it back up when you stop.
+
+It installs a background service called `dictation-media-pause`.
 
 Press your dictation shortcut (Ctrl+Shift+X by default): whatever is playing
 fades out and pauses. Press it again: the same players resume and fade back
@@ -33,8 +35,8 @@ puts the volume back first.
 
 ```bash
 sudo apt install playerctl pulseaudio-utils build-essential git
-git clone https://github.com/soham901/dictation-media-pause.git
-cd dictation-media-pause
+git clone https://github.com/soham901/pause-on-dictate.git
+cd pause-on-dictate
 make install                 # installs to ~/.local/bin and the systemd user dir
 systemctl --user enable --now dictation-media-pause
 ```
