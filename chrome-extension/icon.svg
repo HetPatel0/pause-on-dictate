@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <!-- speech bubble with a pause sign: music pauses when you talk -->
-  <path d="M36 16 H92 A28 28 0 0 1 120 44 V72 A28 28 0 0 1 92 100 H50 L26 118 V98 A28 28 0 0 1 8 72 V44 A28 28 0 0 1 36 16 Z" fill="#ff6b6b"/>
+  <path d="M36 16 H92 A28 28 0 0 1 120 44 V72 A28 28 0 0 1 92 100 H50 L26 118 V98 A28 28 0 0 1 8 72 V44 A28 28 0 0 1 36 16 Z" fill="#4c8bf5"/>
   <rect x="46" y="38" width="12" height="40" rx="6" fill="#fff"/>
   <rect x="70" y="38" width="12" height="40" rx="6" fill="#fff"/>
 </svg>

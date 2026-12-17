@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <!-- speech bubble with a stop sign: Stop mode, music stays off; deeper red than Pause mode -->
-  <path d="M36 16 H92 A28 28 0 0 1 120 44 V72 A28 28 0 0 1 92 100 H50 L26 118 V98 A28 28 0 0 1 8 72 V44 A28 28 0 0 1 36 16 Z" fill="#d9363e"/>
+  <!-- speech bubble with a stop sign: Stop mode, music stays off; red, against the blue of Pause mode -->
+  <path d="M36 16 H92 A28 28 0 0 1 120 44 V72 A28 28 0 0 1 92 100 H50 L26 118 V98 A28 28 0 0 1 8 72 V44 A28 28 0 0 1 36 16 Z" fill="#e03131"/>
   <rect x="45" y="39" width="38" height="38" rx="7" fill="#fff"/>
 </svg>
