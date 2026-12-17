@@ -40,7 +40,7 @@ install: hotkey-watch
 	systemctl --user daemon-reload
 	systemctl --user enable pause-on-dictate
 	systemctl --user restart pause-on-dictate
-	@echo "Installed and running. For Google Meet (optional): pause-on-dictate setup"
+	@echo "Installed and running. Optional browser extension: pause-on-dictate setup"
 
 uninstall:
 	-systemctl --user disable --now pause-on-dictate

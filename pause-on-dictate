@@ -20,7 +20,8 @@ Usage: pause-on-dictate [COMMAND]
 Commands:
   run                     run the service (default; systemd starts this)
   setup [--browser B] [--profile P]
-                          optional: add the Google Meet extension
+                          optional: add the browser extension (Google Meet,
+                          and resuming several playing tabs)
   doctor                  check every part and say what to fix
   signal NAME on|off|stop pause or resume for your own reason (e.g. "call");
                           stop pauses without ever resuming
@@ -129,6 +130,7 @@ resolve_key() {      # "auto:FALLBACK" -> Hex's own shortcut, else FALLBACK
 declare -A reason=() # name -> 1 while that reason wants media paused
 paused=0
 paused_by_us=()      # players we paused; only these are resumed
+browser_paused=0     # media elements browser extensions paused for us
 fading_to=""         # volume to restore if killed mid-fade
 
 active_reasons() {
@@ -137,32 +139,59 @@ active_reasons() {
     printf '%s' "${out[*]}"
 }
 
+# Browsers with the extension connected pause their own tabs: their single
+# system media player controls only one tab, so several tabs can't be
+# resumed through it. Prints "BROWSER_PID COUNT" per connected browser.
+browser_cmd() {
+    [[ -x "$SHAREDIR/native-host.py" ]] || return 0
+    compgen -G "$RUNDIR/pause-on-dictate-browsers/*.sock" >/dev/null || return 0
+    "$SHAREDIR/native-host.py" send "$1" 2>/dev/null
+}
+
 pause_media() {
-    local volume p
+    local volume p pid n tabs=0 handled=" " keep=()
     mapfile -t paused_by_us < <(playing_players)
-    ((${#paused_by_us[@]})) || return 0
+    ((${#paused_by_us[@]})) ||
+        compgen -G "$RUNDIR/pause-on-dictate-browsers/*.sock" >/dev/null || return 0
     volume=$(get_volume); volume=${volume:-100}
     fading_to=$volume
     fade "$volume" 0
+    while read -r pid n; do
+        ((n > 0)) && { handled+="$pid "; ((tabs += n)); }
+    done < <(browser_cmd pause)
+    browser_paused=$((browser_paused + tabs))
+    ((tabs)) && sleep 0.2           # let the browsers' players catch up
+    for p in "${paused_by_us[@]}"; do
+        # A browser whose extension paused its tabs is done, unless its player
+        # still plays (a profile without the extension, for example).
+        [[ "$p" == *.instance* && "$handled" == *" ${p##*.instance} "* &&
+            "$(playerctl -p "$p" status 2>/dev/null)" != Playing ]] || keep+=("$p")
+    done
+    paused_by_us=("${keep[@]}")
     for p in "${paused_by_us[@]}"; do playerctl -p "$p" pause 2>/dev/null; done
     sleep 0.2                       # let player buffers drain
     set_volume "$volume"
     fading_to=""
-    echo "paused ${paused_by_us[*]}"
+    ((${#paused_by_us[@]})) && echo "paused ${paused_by_us[*]}"
+    ((tabs)) && echo "paused $tabs media in browser tabs"
+    return 0
 }
 
 resume_media() {
     local volume p
-    ((${#paused_by_us[@]})) || return 0
+    ((${#paused_by_us[@]} || browser_paused)) || return 0
     volume=$(get_volume); volume=${volume:-100}   # keep changes made meanwhile
     fading_to=$volume
     set_volume 0
     for p in "${paused_by_us[@]}"; do playerctl -p "$p" play 2>/dev/null; done
+    ((browser_paused)) && browser_cmd resume >/dev/null
     sleep 0.15
     fade 0 "$volume"
     fading_to=""
-    echo "resumed ${paused_by_us[*]}"
+    ((${#paused_by_us[@]})) && echo "resumed ${paused_by_us[*]}"
+    ((browser_paused)) && echo "resumed browser tabs"
     paused_by_us=()
+    browser_paused=0
 }
 
 set_reason() {       # NAME 0|1: update one reason, then pause or resume
@@ -182,6 +211,8 @@ stop_for() {         # NAME: pause what's playing and never resume it
     echo "$1 stop"
     pause_media
     paused_by_us=()   # forget everything paused so far, by any reason
+    ((browser_paused)) && browser_cmd forget >/dev/null
+    browser_paused=0
     [[ -n "$(active_reasons)" ]] || paused=0
 }
 
@@ -516,7 +547,7 @@ cmd_doctor() {
     players=$(playerctl -l 2>/dev/null | paste -sd, -)
     [[ -n "$players" ]] && ok "media players found: $players" || info "no media players open right now"
 
-    section "Google Meet"
+    section "Browser extension"
     local host="$SHAREDIR/native-host.py" reply
     if [[ -x "$host" ]]; then
         ok "helper installed"
@@ -554,7 +585,20 @@ cmd_doctor() {
             ok "extension installed in $n profile '$pname'"
         fi
     done < <(scan_profiles)
-    ((found)) || info "Meet extension not installed (optional). To add it: pause-on-dictate setup"
+    ((found)) || info "browser extension not installed (optional). To add it: pause-on-dictate setup"
+    if ((found)); then
+        local sock live=0
+        for sock in "$RUNDIR"/pause-on-dictate-browsers/*.sock; do
+            sock=${sock##*/}
+            [[ -d "/proc/${sock%%-*}" ]] && ((live++))
+        done
+        if ((live)); then
+            ok "extension connected in $live browser profile(s), so their playing tabs are paused and resumed"
+        else
+            warn "extension installed but not connected: only one browser tab can be resumed" \
+                "reload it at chrome://extensions, or restart the browser"
+        fi
+    fi
 
     if [[ -f "$EXT_STATUS" ]]; then
         reply=$(python3 - "$EXT_STATUS" <<'EOF'

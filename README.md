@@ -42,14 +42,16 @@ sudo usermod -aG input "$USER"
 The keys aren't grabbed, and only your shortcut is reported. If you'd rather
 skip this, set `DETECT=mic` (see below).
 
-### Google Meet (optional)
+### Browser extension (optional)
 
 ```bash
 pause-on-dictate setup
 ```
 
-It asks which browser profile you use for Meet, opens its extensions page and
-copies the extension folder to your clipboard, then confirms it's installed.
+It adds Google Meet support, and lets several playing tabs be paused and
+resumed together (without it, a browser can only resume one tab). It asks
+which browser profile to use, opens its extensions page and copies the
+extension folder to your clipboard, then confirms it's installed.
 Works with Chrome, Chromium, Brave, Edge and Vivaldi (`--browser brave-browser`
 to pick one).
 
@@ -66,8 +68,8 @@ Click the extension's toolbar button to choose what unmuting does:
 pause-on-dictate doctor
 ```
 
-It checks the service, keyboard access and audio, plus the Meet extension if
-you installed it, with a fix for anything that fails.
+It checks the service, keyboard access and audio, plus the browser extension
+if you installed it, with a fix for anything that fails.
 
 ## Configure
 
