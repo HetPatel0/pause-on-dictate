@@ -29,7 +29,7 @@ install: hotkey-watch
 	install -Dm755 chrome-extension/native-host.py $(SHAREDIR)/native-host.py
 	install -Dm644 -t $(SHAREDIR)/chrome-extension \
 	  chrome-extension/manifest.json chrome-extension/meet.js chrome-extension/background.js \
-	  chrome-extension/popup.html chrome-extension/popup.js
+	  chrome-extension/popup.html chrome-extension/popup.js chrome-extension/icon-*.png
 	@for b in $(BROWSERS); do \
 	  [ -d "$(HOME)/.config/$$b" ] || continue; \
 	  d="$(HOME)/.config/$$b/NativeMessagingHosts"; mkdir -p "$$d"; \
@@ -49,7 +49,14 @@ uninstall:
 	rm -f $(foreach b,$(BROWSERS),"$(HOME)/.config/$(b)/NativeMessagingHosts/$(HOST_NAME).json")
 	-systemctl --user daemon-reload
 
+# Icons are committed; rerun after editing chrome-extension/icon.svg (needs ImageMagick).
+icons:
+	for n in 16 32 48 128; do \
+	  convert -background none -density 1536 chrome-extension/icon.svg \
+	    -filter Lanczos -resize $${n}x$${n} chrome-extension/icon-$$n.png; \
+	done
+
 clean:
 	rm -f hotkey-watch keynames.h
 
-.PHONY: all install uninstall clean
+.PHONY: all install uninstall clean icons

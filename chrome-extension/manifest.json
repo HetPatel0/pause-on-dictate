@@ -5,7 +5,8 @@
   "description": "Pauses or stops your music when you unmute in Google Meet.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuNdH8LZ4CBY19F12ur381g8cAtSNfRCbdLs8dPgte9M1ahU+jIVwyVfZMYY0WeuXPfIGKp3A3g31YM+YJeJY8HGxAX0QKUtnpzQyjVjwT2sEz5rItKIFbtdsCXAwSsUVpSc+zA08H0E5HXWbOnv/S/rWWigtidUy6xamjRFFWAWFIi0bvfW+fUpN716Wq+E/cFDTuDATJwrt4S/qidarP7BUc2flLpMK3nyDpDR3aUEBZmPXLWfqWspHwIaMq8qZNTi5S2rp8h+/hb56i04bQmrrbDBm94oskPyHeraHISp92AL2Da2OsBX1gJXqiBI7/SvrRfsOGMcW686/5BiCJwIDAQAB",
   "permissions": ["nativeMessaging", "storage"],
-  "action": { "default_popup": "popup.html", "default_title": "pause-on-dictate" },
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
+  "action": { "default_popup": "popup.html", "default_title": "pause-on-dictate", "default_icon": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" } },
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     { "matches": ["https://meet.google.com/*"], "js": ["meet.js"], "run_at": "document_idle" }
