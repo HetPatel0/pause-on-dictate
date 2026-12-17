@@ -7,6 +7,8 @@
 #   meet       your Google Meet microphone is on (browser extension)
 #   <name>     anything you send with `pause-on-dictate signal <name> on|off`
 #
+# "<name> stop" pauses media for good: nothing resumes it afterwards.
+#
 # Config: ~/.config/pause-on-dictate.conf (bash, sourced at startup).
 
 set -uo pipefail
@@ -20,7 +22,8 @@ Commands:
   setup [--browser B] [--profile P]
                           optional: add the Google Meet extension
   doctor                  check every part and say what to fix
-  signal NAME on|off      pause or resume for your own reason (e.g. "call")
+  signal NAME on|off|stop pause or resume for your own reason (e.g. "call");
+                          stop pauses without ever resuming
   list-mic                show apps recording from the microphone right now
   help                    show this help
 EOF
@@ -174,6 +177,14 @@ set_reason() {       # NAME 0|1: update one reason, then pause or resume
     return 0
 }
 
+stop_for() {         # NAME: pause what's playing and never resume it
+    reason[$1]=0
+    echo "$1 stop"
+    pause_media
+    paused_by_us=()   # forget everything paused so far, by any reason
+    [[ -n "$(active_reasons)" ]] || paused=0
+}
+
 sync_with_tool() {   # ask the dictation tool once, if we know how
     declare -F dictation_running >/dev/null || return 0
     if dictation_running; then set_reason dictation 1; else set_reason dictation 0; fi
@@ -182,6 +193,7 @@ sync_with_tool() {   # ask the dictation tool once, if we know how
 # Event producers print into one stream:
 #   toggle | cancel          dictation key presses (keys)
 #   NAME on | NAME off       a reason changed (hex, mic, signals)
+#   NAME stop                stop media without resuming (signals)
 hex_events() {
     local line re='"state":"([a-z_]+)"'
     while IFS= read -r line; do
@@ -253,14 +265,15 @@ cmd_run() {
                 ((${reason[dictation]:-0})) && { set_reason dictation 0; verify=1; } ;;
             *" on")  [[ "${ev% on}" =~ ^[a-z0-9_-]+$ ]] && set_reason "${ev% on}" 1 ;;
             *" off") [[ "${ev% off}" =~ ^[a-z0-9_-]+$ ]] && set_reason "${ev% off}" 0 ;;
+            *" stop") [[ "${ev% stop}" =~ ^[a-z0-9_-]+$ ]] && stop_for "${ev% stop}" ;;
         esac
         declare -F dictation_running >/dev/null || verify=0
     done < <(events)
 }
 
 cmd_signal() {
-    [[ "${1:-}" =~ ^[a-z0-9_-]+$ && "${2:-}" =~ ^(on|off)$ ]] ||
-        { echo "usage: pause-on-dictate signal NAME on|off" >&2; exit 2; }
+    [[ "${1:-}" =~ ^[a-z0-9_-]+$ && "${2:-}" =~ ^(on|off|stop)$ ]] ||
+        { echo "usage: pause-on-dictate signal NAME on|off|stop" >&2; exit 2; }
     send_signal "$1 $2" || { echo "pause-on-dictate is not running" >&2; exit 1; }
 }
 

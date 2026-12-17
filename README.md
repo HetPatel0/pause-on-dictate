@@ -5,7 +5,8 @@ Pauses your music while you talk, and resumes it when you're done.
 - **Dictation:** press your dictation shortcut (Ctrl+Shift+X by default) and
   the music fades out. Press it again and it fades back in.
 - **Google Meet (optional):** unmute and the music pauses. Mute again and it
-  resumes.
+  resumes. For client calls, switch the extension to "Stop" and unmuting stops
+  the music for good.
 
 Only what it paused gets resumed. Works on any Linux desktop with systemd and
 PipeWire or PulseAudio, and any player that supports MPRIS (Spotify, browsers,
@@ -52,6 +53,14 @@ copies the extension folder to your clipboard, then confirms it's installed.
 Works with Chrome, Chromium, Brave, Edge and Vivaldi (`--browser brave-browser`
 to pick one).
 
+Click the extension's toolbar button to choose what unmuting does:
+
+- **Pause the music:** it resumes when you mute again. Handy for casual
+  calls where you listen most of the time.
+- **Stop the music:** it stays off after you mute. Handy for client calls
+  where you play music while waiting and want it gone once you say hello. The
+  button shows STOP while this mode is on.
+
 ## Something not working?
 
 ```bash
@@ -82,6 +91,7 @@ Pause for anything else from your own scripts:
 ```bash
 pause-on-dictate signal call on     # pauses
 pause-on-dictate signal call off    # resumes
+pause-on-dictate signal call stop   # pauses and never resumes
 ```
 
 Watch it live: `journalctl --user -u pause-on-dictate -f`

@@ -2,8 +2,8 @@
 """Browser native messaging host for pause-on-dictate.
 
 The browser starts this for each message from the extension. It reads one
-message, {"source": "meet", "on": true, "detail": "..."}, passes it to the
-running pause-on-dictate service through its FIFO, saves it for
+message, {"source": "meet", "on": true, "detail": "...", "action": "stop"?},
+passes it to the running pause-on-dictate service through its FIFO, saves it for
 `pause-on-dictate doctor`, replies {"ok": ...} and exits.
 """
 import json
@@ -44,12 +44,14 @@ def main():
     if not (isinstance(source, str) and re.fullmatch(r"[a-z0-9_-]+", source)
             and isinstance(on, bool)):
         return reply({"ok": False, "error": "bad message"})
+    # "stop": pause and never resume (the extension's "Stop when I talk" mode).
+    verb = "stop" if on and msg.get("action") == "stop" else ("on" if on else "off")
     if source != "doctor":
         save_status(msg)
     try:
         # O_NONBLOCK: fail at once (ENXIO) instead of hanging if the service is down.
         fd = os.open(os.path.join(RUNDIR, "pause-on-dictate.fifo"), os.O_WRONLY | os.O_NONBLOCK)
-        os.write(fd, f"{source} {'on' if on else 'off'}\n".encode())
+        os.write(fd, f"{source} {verb}\n".encode())
         os.close(fd)
         reply({"ok": True})
     except OSError as e:
