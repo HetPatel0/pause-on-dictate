@@ -49,12 +49,12 @@ uninstall:
 	rm -f $(foreach b,$(BROWSERS),"$(HOME)/.config/$(b)/NativeMessagingHosts/$(HOST_NAME).json")
 	-systemctl --user daemon-reload
 
-# Icons are committed; rerun after editing chrome-extension/icon.svg (needs ImageMagick).
+# Icons are committed; rerun after editing chrome-extension/*.svg (needs ImageMagick).
 icons:
-	for n in 16 32 48 128; do \
-	  convert -background none -density 1536 chrome-extension/icon.svg \
-	    -filter Lanczos -resize $${n}x$${n} chrome-extension/icon-$$n.png; \
-	done
+	for i in icon icon-stop; do for n in 16 32 48 128; do \
+	  convert -background none -density 1536 chrome-extension/$$i.svg \
+	    -filter Lanczos -resize $${n}x$${n} chrome-extension/$$i-$$n.png; \
+	done; done
 
 clean:
 	rm -f hotkey-watch keynames.h

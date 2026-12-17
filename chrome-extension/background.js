@@ -50,6 +50,10 @@ function setTab(tabId, on, detail) {
 }
 
 function showMode(mode) {
+  const name = mode === "stop" ? "icon-stop" : "icon";
+  chrome.action.setIcon({
+    path: Object.fromEntries([16, 32, 48, 128].map((n) => [n, `${name}-${n}.png`])),
+  });
   chrome.action.setTitle({
     title: mode === "stop"
       ? "pause-on-dictate: unmuting stops the music"
