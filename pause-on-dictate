@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+#
+# pause-on-dictate: pause your media while you talk, resume when you stop.
+#
+# Media stays paused while any "reason" is on:
+#   dictation  your dictation shortcut (keys), Hex's log (hex) or the mic (mic)
+#   meet       your Google Meet microphone is on (Chrome extension)
+#   <name>     anything you send with `pause-on-dictate signal <name> on|off`
+# On:  fade out, pause every player that was playing.
+# Off (all reasons): resume exactly those players, fade back in.
+#
+# Usage:
+#   pause-on-dictate                        run the service (normally systemd)
+#   pause-on-dictate signal NAME on|off     turn a reason on or off
+#   pause-on-dictate --list                 apps recording from the mic now
+#
+# Config: ~/.config/pause-on-dictate.conf (bash, sourced at startup).
+
+set -uo pipefail
+
+# ---------------------------------------------------------------- settings --
+# How to notice dictation: keys, hex, mic, or none (signals only).
+DETECT=keys
+
+# keys: shortcut that toggles dictation, and a key that cancels it.
+# e.g. ctrl+shift+x, super+f9, pause. "auto:" uses Hex's own shortcut when Hex
+# is installed, else the value after the colon. "none" disables.
+TOGGLE_KEY="auto:ctrl+shift+x"
+CANCEL_KEY="auto:esc"
+HOTKEY_WATCH="$HOME/.local/bin/hotkey-watch"
+VERIFY_DELAY=0.6     # seconds after a key press before asking the tool once
+
+# mic: regex for the recording app's name ("" = any app using the mic).
+DICTATION_MATCH='nerd-dictation|parec|dictat|dsnote|speech|whisper|voxtype|vosk'
+SETTLE=0.3
+
+FADE_MS=400          # fade length in milliseconds; 0 = no fade
+FADE_STEPS=16
+
+# Optional (keys): exit 0 if your tool is really dictating. Called once after
+# each key press to fix mismatches. Hex is detected automatically.
+#   dictation_running() { pgrep -f 'nerd-dictation begin' >/dev/null; }
+
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/pause-on-dictate.conf"
+# shellcheck source=/dev/null
+[[ -f "$CONFIG" ]] && source "$CONFIG"
+
+FIFO="${XDG_RUNTIME_DIR:-/tmp/pause-on-dictate-$(id -u)}/pause-on-dictate.fifo"
+export LC_ALL=C      # pactl output is localized; we parse the English form
+
+if ! declare -F dictation_running >/dev/null && command -v hex >/dev/null; then
+    dictation_running() {
+        hex status --json 2>/dev/null | grep -q '"recording": *"dictation"'
+    }
+fi
+
+# ------------------------------------------------------------------- audio --
+recording_streams() {  # corked<TAB>app name<TAB>binary, one line per stream
+    pactl list source-outputs 2>/dev/null | awk '
+        function val(s) { sub(/^[^"]*"/, "", s); sub(/"[[:space:]]*$/, "", s); return s }
+        function emit() { if (n) printf "%s\t%s\t%s\n", corked, app, bin }
+        /^Source Output #/                   { emit(); n = 1; corked = app = bin = "" }
+        /^[[:space:]]*Corked:/               { corked = $2 }
+        /application\.name = /               { app = val($0) }
+        /application\.process\.binary = /    { bin = val($0) }
+        END                                  { emit() }'
+}
+
+mic_dictating() {
+    recording_streams | awk -F'\t' -v re="$DICTATION_MATCH" '
+        BEGIN { re = tolower(re); found = 0 }
+        $1 == "no" && tolower($2 " " $3) ~ re { found = 1 }
+        END { exit !found }'
+}
+
+get_volume() {
+    pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null \
+        | grep -oE '[0-9]+%' | head -n1 | tr -d '%'
+}
+
+set_volume() { pactl set-sink-volume @DEFAULT_SINK@ "$1%"; }
+
+fade() {             # fade FROM -> TO percent over FADE_MS
+    local from=$1 to=$2 i delay
+    if ((FADE_MS <= 0 || FADE_STEPS <= 0)); then set_volume "$to"; return; fi
+    delay=$(awk -v ms="$FADE_MS" -v n="$FADE_STEPS" 'BEGIN { printf "%.3f", ms / n / 1000 }')
+    for ((i = 1; i <= FADE_STEPS; i++)); do
+        set_volume $((from + (to - from) * i / FADE_STEPS))
+        sleep "$delay"
+    done
+}
+
+playing_players() {
+    local p
+    while IFS= read -r p; do
+        [[ -n "$p" ]] || continue
+        [[ "$(playerctl -p "$p" status 2>/dev/null)" == "Playing" ]] && printf '%s\n' "$p"
+    done < <(playerctl -l 2>/dev/null)
+}
+
+# ------------------------------------------------------------------- state --
+declare -A reason=() # name -> 1 while that reason wants media paused
+paused=0
+paused_by_us=()      # players we paused; only these are resumed
+fading_to=""         # volume to restore if killed mid-fade
+
+trap '[[ -n "$fading_to" ]] && set_volume "$fading_to"' EXIT
+trap 'exit 0' INT TERM
+
+active_reasons() {
+    local r out=()
+    for r in "${!reason[@]}"; do ((reason[$r])) && out+=("$r"); done
+    printf '%s' "${out[*]}"
+}
+
+pause_media() {
+    local volume p
+    mapfile -t paused_by_us < <(playing_players)
+    ((${#paused_by_us[@]})) || return 0
+    volume=$(get_volume); volume=${volume:-100}
+    fading_to=$volume
+    fade "$volume" 0
+    for p in "${paused_by_us[@]}"; do playerctl -p "$p" pause 2>/dev/null; done
+    sleep 0.2                       # let player buffers drain
+    set_volume "$volume"
+    fading_to=""
+    echo "paused ${paused_by_us[*]} ($(active_reasons))"
+}
+
+resume_media() {
+    local volume p
+    ((${#paused_by_us[@]})) || return 0
+    volume=$(get_volume); volume=${volume:-100}   # keep changes made meanwhile
+    fading_to=$volume
+    set_volume 0
+    for p in "${paused_by_us[@]}"; do playerctl -p "$p" play 2>/dev/null; done
+    sleep 0.15
+    fade 0 "$volume"
+    fading_to=""
+    echo "resumed ${paused_by_us[*]}"
+    paused_by_us=()
+}
+
+set_reason() {       # NAME 0|1: update one reason, then pause or resume
+    reason[$1]=$2
+    if [[ -n "$(active_reasons)" ]]; then
+        ((paused)) || { paused=1; pause_media; }
+    else
+        ((paused)) && { paused=0; resume_media; }
+    fi
+    return 0
+}
+
+sync_with_tool() {   # ask the dictation tool once, if we know how
+    declare -F dictation_running >/dev/null || return 0
+    if dictation_running; then set_reason dictation 1; else set_reason dictation 0; fi
+}
+
+# --------------------------------------------------------- event producers --
+# Each producer prints lines into one stream:
+#   toggle | cancel          dictation key presses (keys)
+#   NAME on | NAME off       a reason changed (hex, mic, signals)
+resolve_key() {      # "auto:FALLBACK" -> Hex's own shortcut, else FALLBACK
+    local spec=$1 setting=$2 value
+    [[ "$spec" == auto:* ]] || { printf '%s' "$spec"; return; }
+    if command -v hex >/dev/null && value=$(hex settings get "$setting" 2>/dev/null) &&
+        [[ -n "$value" ]]; then
+        printf '%s' "$value"
+    else
+        printf '%s' "${spec#auto:}"
+    fi
+}
+
+hex_events() {
+    local line re='"state":"([a-z_]+)"'
+    while IFS= read -r line; do
+        [[ "$line" == *'"kind":"state"'* && "$line" =~ $re ]] || continue
+        if [[ "${BASH_REMATCH[1]}" == dictating ]]; then echo "dictation on"; else echo "dictation off"; fi
+    done < <(hex logs -f -n 1)
+}
+
+mic_events() {
+    local line
+    check() { if mic_dictating; then echo "dictation on"; else echo "dictation off"; fi; }
+    check
+    while IFS= read -r line; do
+        [[ "$line" == *source-output* ]] || continue
+        while IFS= read -r -t "$SETTLE" _; do :; done
+        check
+    done < <(pactl subscribe)
+}
+
+events() {
+    # Signals: opened read-write so the FIFO never reports end-of-file.
+    cat 0<>"$FIFO" &
+    local signals=$!
+    case "$DETECT" in
+        keys) "$HOTKEY_WATCH" --toggle "$TOGGLE" --cancel "$CANCEL" ;;
+        hex)  hex_events ;;
+        mic)  mic_events ;;
+        none) wait ;;
+    esac
+    kill "$signals" 2>/dev/null  # detector ended: close the stream so systemd restarts us
+}
+
+# -------------------------------------------------------------- subcommands --
+case "${1:-}" in
+    --list)
+        printf 'CORKED\tAPP NAME\tBINARY\n'
+        recording_streams
+        exit 0 ;;
+    signal)
+        [[ "${2:-}" =~ ^[a-z0-9_-]+$ && "${3:-}" =~ ^(on|off)$ ]] ||
+            { echo "usage: pause-on-dictate signal NAME on|off" >&2; exit 2; }
+        [[ -p "$FIFO" ]] && timeout 2 bash -c 'printf "%s\n" "$1" > "$2"' _ "$2 $3" "$FIFO" ||
+            { echo "pause-on-dictate is not running" >&2; exit 1; }
+        exit 0 ;;
+    "") ;;
+    *)  echo "usage: pause-on-dictate [signal NAME on|off | --list]" >&2; exit 2 ;;
+esac
+
+# --------------------------------------------------------------------- main --
+needs=(pactl playerctl)
+[[ "$DETECT" == hex ]] && needs+=(hex)
+[[ "$DETECT" == keys ]] && needs+=("$HOTKEY_WATCH")
+for cmd in "${needs[@]}"; do
+    command -v "$cmd" >/dev/null || { echo "missing: $cmd" >&2; exit 1; }
+done
+[[ "$DETECT" =~ ^(keys|hex|mic|none)$ ]] ||
+    { echo "unknown DETECT=$DETECT (use keys, hex, mic or none)" >&2; exit 2; }
+
+mkdir -p "$(dirname "$FIFO")"
+[[ -p "$FIFO" ]] || { rm -f "$FIFO"; mkfifo -m 600 "$FIFO"; }
+
+if [[ "$DETECT" == keys ]]; then
+    TOGGLE=$(resolve_key "$TOGGLE_KEY" dictation_hotkey)
+    CANCEL=$(resolve_key "$CANCEL_KEY" cancel_hotkey)
+    echo "dictation keys: toggle=$TOGGLE cancel=$CANCEL"
+    sync_with_tool
+else
+    echo "dictation detection: $DETECT"
+fi
+
+# One loop handles every event. After a key press it asks the dictation tool
+# once (VERIFY_DELAY later) to fix any mismatch; nothing runs otherwise.
+verify=0
+while :; do
+    if ((verify)); then IFS= read -r -t "$VERIFY_DELAY" ev; rc=$?
+    else IFS= read -r ev; rc=$?; fi
+    if ((rc > 128)); then verify=0; sync_with_tool; continue; fi
+    ((rc == 0)) || break
+    case "$ev" in
+        toggle)
+            if ((${reason[dictation]:-0})); then set_reason dictation 0; else set_reason dictation 1; fi
+            verify=1 ;;
+        cancel)
+            ((${reason[dictation]:-0})) && { set_reason dictation 0; verify=1; } ;;
+        *" on")  [[ "${ev% on}" =~ ^[a-z0-9_-]+$ ]] && set_reason "${ev% on}" 1 ;;
+        *" off") [[ "${ev% off}" =~ ^[a-z0-9_-]+$ ]] && set_reason "${ev% off}" 0 ;;
+    esac
+    declare -F dictation_running >/dev/null || verify=0
+done < <(events)

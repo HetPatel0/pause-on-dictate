@@ -1,10 +1,10 @@
 [Unit]
-Description=Pause media while the dictation tool is recording
+Description=Pause media while you dictate or talk in a meeting
 After=pipewire-pulse.service pulseaudio.service graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=%h/.local/bin/dictation-media-pause
+ExecStart=%h/.local/bin/pause-on-dictate
 Restart=always
 RestartSec=2
 

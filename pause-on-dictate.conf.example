@@ -1,0 +1,19 @@
+# Copy to ~/.config/pause-on-dictate.conf, uncomment what you need, then:
+#   systemctl --user restart pause-on-dictate
+
+# How to notice dictation: keys (default), hex, mic, or none.
+#DETECT=keys
+
+# Dictation shortcut and cancel key. Modifiers: ctrl, shift, alt, super.
+# Keys: Linux key names in lower case (x, f9, space, pause, ...). "none" disables.
+#TOGGLE_KEY="ctrl+shift+x"
+#CANCEL_KEY="esc"
+
+# Fade length in milliseconds (0 = no fade).
+#FADE_MS=400
+
+# Not using Hex? Tell it how to check that your tool is dictating (exit 0 = yes).
+#dictation_running() { pgrep -f 'nerd-dictation begin' >/dev/null; }
+
+# mic mode: which recording app counts (see: pause-on-dictate --list).
+#DICTATION_MATCH='nerd-dictation'

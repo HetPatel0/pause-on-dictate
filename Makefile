@@ -1,13 +1,18 @@
 PREFIX      ?= $(HOME)/.local
 BINDIR      ?= $(PREFIX)/bin
+SHAREDIR    ?= $(PREFIX)/share/pause-on-dictate
 UNITDIR     ?= $(HOME)/.config/systemd/user
-CC          ?= gcc
 CFLAGS      ?= -O2 -Wall -Wextra
 INPUT_CODES ?= /usr/include/linux/input-event-codes.h
 
+HOST_NAME = com.github.soham901.pause_on_dictate
+EXT_ID    = ciembbddflapbnfhhmelkbgdboilihkp
+# Chromium-based browsers that get the native messaging host, if installed.
+BROWSERS  = google-chrome chromium BraveSoftware/Brave-Browser microsoft-edge vivaldi
+
 all: hotkey-watch
 
-# Table of every KEY_* name, so any key can be used in a key binding.
+# Every KEY_* name, so any key can be used in a key binding.
 keynames.h: $(INPUT_CODES)
 	sed -n 's/^#define KEY_\([A-Z0-9_]*\)[[:space:]].*/\1/p' $< \
 	  | grep -vxE 'MAX|CNT|RESERVED' \
@@ -18,15 +23,27 @@ hotkey-watch: hotkey-watch.c keynames.h
 
 install: hotkey-watch
 	install -Dm755 hotkey-watch $(BINDIR)/hotkey-watch
-	install -Dm755 dictation-media-pause $(BINDIR)/dictation-media-pause
-	install -Dm644 dictation-media-pause.service $(UNITDIR)/dictation-media-pause.service
+	install -Dm755 pause-on-dictate $(BINDIR)/pause-on-dictate
+	install -Dm644 pause-on-dictate.service $(UNITDIR)/pause-on-dictate.service
+	install -Dm755 chrome-extension/native-host.py $(SHAREDIR)/native-host.py
+	install -Dm644 -t $(SHAREDIR)/chrome-extension \
+	  chrome-extension/manifest.json chrome-extension/meet.js chrome-extension/background.js
+	@for b in $(BROWSERS); do \
+	  [ -d "$(HOME)/.config/$$b" ] || continue; \
+	  d="$(HOME)/.config/$$b/NativeMessagingHosts"; mkdir -p "$$d"; \
+	  printf '{"name":"%s","description":"pause-on-dictate","path":"%s","type":"stdio","allowed_origins":["chrome-extension://%s/"]}\n' \
+	    "$(HOST_NAME)" "$(SHAREDIR)/native-host.py" "$(EXT_ID)" > "$$d/$(HOST_NAME).json"; \
+	  echo "native host registered for $$b"; \
+	done
 	systemctl --user daemon-reload
-	@echo "Installed. Enable with: systemctl --user enable --now dictation-media-pause"
+	@echo "Done. Start it: systemctl --user enable --now pause-on-dictate"
+	@echo "Meet extension: load $(SHAREDIR)/chrome-extension as an unpacked extension"
 
 uninstall:
-	-systemctl --user disable --now dictation-media-pause
-	rm -f $(BINDIR)/hotkey-watch $(BINDIR)/dictation-media-pause \
-	      $(UNITDIR)/dictation-media-pause.service
+	-systemctl --user disable --now pause-on-dictate
+	rm -f $(BINDIR)/hotkey-watch $(BINDIR)/pause-on-dictate $(UNITDIR)/pause-on-dictate.service
+	rm -rf $(SHAREDIR)
+	rm -f $(foreach b,$(BROWSERS),"$(HOME)/.config/$(b)/NativeMessagingHosts/$(HOST_NAME).json")
 	-systemctl --user daemon-reload
 
 clean:
