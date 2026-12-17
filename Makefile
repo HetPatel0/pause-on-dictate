@@ -37,7 +37,9 @@ install: hotkey-watch
 	  echo "native host registered for $$b"; \
 	done
 	systemctl --user daemon-reload
-	@echo "Installed. Next: pause-on-dictate setup"
+	systemctl --user enable pause-on-dictate
+	systemctl --user restart pause-on-dictate
+	@echo "Installed and running. For Google Meet (optional): pause-on-dictate setup"
 
 uninstall:
 	-systemctl --user disable --now pause-on-dictate

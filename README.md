@@ -4,7 +4,8 @@ Pauses your music while you talk, and resumes it when you're done.
 
 - **Dictation:** press your dictation shortcut (Ctrl+Shift+X by default) and
   the music fades out. Press it again and it fades back in.
-- **Google Meet:** unmute and the music pauses. Mute again and it resumes.
+- **Google Meet (optional):** unmute and the music pauses. Mute again and it
+  resumes.
 
 Only what it paused gets resumed. Works on any Linux desktop with systemd and
 PipeWire or PulseAudio, and any player that supports MPRIS (Spotify, browsers,
@@ -26,13 +27,9 @@ Then:
 git clone https://github.com/soham901/pause-on-dictate.git
 cd pause-on-dictate
 make install
-pause-on-dictate setup
 ```
 
-`setup` starts the service and walks you through adding the Google Meet
-extension. It asks which browser profile you use, opens its extensions page,
-and copies the folder to load to your clipboard. Works with Chrome,
-Chromium, Brave, Edge and Vivaldi (`--browser brave-browser` to pick one).
+That's it for dictation: the service is running and starts at login.
 
 The dictation shortcut is read from the keyboard, so your user needs to be
 in the `input` group (log out and back in after adding it):
@@ -44,15 +41,25 @@ sudo usermod -aG input "$USER"
 The keys aren't grabbed, and only your shortcut is reported. If you'd rather
 skip this, set `DETECT=mic` (see below).
 
+### Google Meet (optional)
+
+```bash
+pause-on-dictate setup
+```
+
+It asks which browser profile you use for Meet, opens its extensions page and
+copies the extension folder to your clipboard, then confirms it's installed.
+Works with Chrome, Chromium, Brave, Edge and Vivaldi (`--browser brave-browser`
+to pick one).
+
 ## Something not working?
 
 ```bash
 pause-on-dictate doctor
 ```
 
-It checks the service, keyboard access, audio, the browser helper and the
-extension, then shows what Meet last reported, with a fix for anything that
-fails.
+It checks the service, keyboard access and audio, plus the Meet extension if
+you installed it, with a fix for anything that fails.
 
 ## Configure
 

@@ -18,7 +18,7 @@ Usage: pause-on-dictate [COMMAND]
 Commands:
   run                     run the service (default; systemd starts this)
   setup [--browser B] [--profile P]
-                          start the service and install the Google Meet extension
+                          optional: add the Google Meet extension
   doctor                  check every part and say what to fix
   signal NAME on|off      pause or resume for your own reason (e.g. "call")
   list-mic                show apps recording from the microphone right now
@@ -526,7 +526,7 @@ cmd_doctor() {
             grep -q "\"$host\"" "$HOME/.config/$c/NativeMessagingHosts/$HOST_NAME.json"; then
             ok "helper registered with $n"
         else
-            fail "helper not registered with $n" "pause-on-dictate setup --browser $b"
+            warn "helper not registered with $n (only needed for Google Meet)" "pause-on-dictate setup --browser $b"
         fi
     done <<<"$BROWSERS"
 
@@ -541,7 +541,7 @@ cmd_doctor() {
             ok "extension installed in $n profile '$pname'"
         fi
     done < <(scan_profiles)
-    ((found)) || fail "extension is not installed in any browser profile" "pause-on-dictate setup"
+    ((found)) || info "Meet extension not installed (optional). To add it: pause-on-dictate setup"
 
     if [[ -f "$EXT_STATUS" ]]; then
         reply=$(python3 - "$EXT_STATUS" <<'EOF'
