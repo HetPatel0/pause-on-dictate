@@ -24,6 +24,7 @@ hotkey-watch: hotkey-watch.c keynames.h
 install: hotkey-watch
 	install -Dm755 hotkey-watch $(BINDIR)/hotkey-watch
 	install -Dm755 pause-on-dictate $(BINDIR)/pause-on-dictate
+	sed -i 's|$$HOME/.local/share/pause-on-dictate}"|$(SHAREDIR)}"|' $(BINDIR)/pause-on-dictate
 	install -Dm644 pause-on-dictate.service $(UNITDIR)/pause-on-dictate.service
 	install -Dm755 chrome-extension/native-host.py $(SHAREDIR)/native-host.py
 	install -Dm644 -t $(SHAREDIR)/chrome-extension \
@@ -36,8 +37,7 @@ install: hotkey-watch
 	  echo "native host registered for $$b"; \
 	done
 	systemctl --user daemon-reload
-	@echo "Done. Start it: systemctl --user enable --now pause-on-dictate"
-	@echo "Meet extension: load $(SHAREDIR)/chrome-extension as an unpacked extension"
+	@echo "Installed. Next: pause-on-dictate setup"
 
 uninstall:
 	-systemctl --user disable --now pause-on-dictate

@@ -26,8 +26,13 @@ Then:
 git clone https://github.com/soham901/pause-on-dictate.git
 cd pause-on-dictate
 make install
-systemctl --user enable --now pause-on-dictate
+pause-on-dictate setup
 ```
+
+`setup` starts the service and walks you through adding the Google Meet
+extension. It asks which browser profile you use, opens its extensions page,
+and copies the folder to load to your clipboard. Works with Chrome,
+Chromium, Brave, Edge and Vivaldi (`--browser brave-browser` to pick one).
 
 The dictation shortcut is read from the keyboard, so your user needs to be
 in the `input` group (log out and back in after adding it):
@@ -39,12 +44,15 @@ sudo usermod -aG input "$USER"
 The keys aren't grabbed, and only your shortcut is reported. If you'd rather
 skip this, set `DETECT=mic` (see below).
 
-### Google Meet
+## Something not working?
 
-1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and pick `~/.local/share/pause-on-dictate/chrome-extension`.
+```bash
+pause-on-dictate doctor
+```
 
-Works in Chrome, Chromium, Brave, Edge and Vivaldi.
+It checks the service, keyboard access, audio, the browser helper and the
+extension, then shows what Meet last reported, with a fix for anything that
+fails.
 
 ## Configure
 
@@ -69,7 +77,7 @@ pause-on-dictate signal call on     # pauses
 pause-on-dictate signal call off    # resumes
 ```
 
-Watch it work: `journalctl --user -u pause-on-dictate -f`
+Watch it live: `journalctl --user -u pause-on-dictate -f`
 
 ## Uninstall
 

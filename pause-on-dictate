@@ -4,19 +4,27 @@
 #
 # Media stays paused while any "reason" is on:
 #   dictation  your dictation shortcut (keys), Hex's log (hex) or the mic (mic)
-#   meet       your Google Meet microphone is on (Chrome extension)
+#   meet       your Google Meet microphone is on (browser extension)
 #   <name>     anything you send with `pause-on-dictate signal <name> on|off`
-# On:  fade out, pause every player that was playing.
-# Off (all reasons): resume exactly those players, fade back in.
-#
-# Usage:
-#   pause-on-dictate                        run the service (normally systemd)
-#   pause-on-dictate signal NAME on|off     turn a reason on or off
-#   pause-on-dictate --list                 apps recording from the mic now
 #
 # Config: ~/.config/pause-on-dictate.conf (bash, sourced at startup).
 
 set -uo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: pause-on-dictate [COMMAND]
+
+Commands:
+  run                     run the service (default; systemd starts this)
+  setup [--browser B] [--profile P]
+                          start the service and install the Google Meet extension
+  doctor                  check every part and say what to fix
+  signal NAME on|off      pause or resume for your own reason (e.g. "call")
+  list-mic                show apps recording from the microphone right now
+  help                    show this help
+EOF
+}
 
 # ---------------------------------------------------------------- settings --
 # How to notice dictation: keys, hex, mic, or none (signals only).
@@ -45,7 +53,12 @@ CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/pause-on-dictate.conf"
 # shellcheck source=/dev/null
 [[ -f "$CONFIG" ]] && source "$CONFIG"
 
-FIFO="${XDG_RUNTIME_DIR:-/tmp/pause-on-dictate-$(id -u)}/pause-on-dictate.fifo"
+SHAREDIR="${SHAREDIR:-$HOME/.local/share/pause-on-dictate}"   # set by make install
+RUNDIR="${XDG_RUNTIME_DIR:-/tmp/pause-on-dictate-$(id -u)}"
+FIFO="$RUNDIR/pause-on-dictate.fifo"
+EXT_STATUS="$RUNDIR/pause-on-dictate.extension-status"
+HOST_NAME="com.github.soham901.pause_on_dictate"
+EXT_ID="ciembbddflapbnfhhmelkbgdboilihkp"
 export LC_ALL=C      # pactl output is localized; we parse the English form
 
 if ! declare -F dictation_running >/dev/null && command -v hex >/dev/null; then
@@ -98,14 +111,22 @@ playing_players() {
     done < <(playerctl -l 2>/dev/null)
 }
 
-# ------------------------------------------------------------------- state --
+resolve_key() {      # "auto:FALLBACK" -> Hex's own shortcut, else FALLBACK
+    local spec=$1 setting=$2 value
+    [[ "$spec" == auto:* ]] || { printf '%s' "$spec"; return; }
+    if command -v hex >/dev/null && value=$(hex settings get "$setting" 2>/dev/null) &&
+        [[ -n "$value" ]]; then
+        printf '%s' "$value"
+    else
+        printf '%s' "${spec#auto:}"
+    fi
+}
+
+# ================================================================= service ==
 declare -A reason=() # name -> 1 while that reason wants media paused
 paused=0
 paused_by_us=()      # players we paused; only these are resumed
 fading_to=""         # volume to restore if killed mid-fade
-
-trap '[[ -n "$fading_to" ]] && set_volume "$fading_to"' EXIT
-trap 'exit 0' INT TERM
 
 active_reasons() {
     local r out=()
@@ -124,7 +145,7 @@ pause_media() {
     sleep 0.2                       # let player buffers drain
     set_volume "$volume"
     fading_to=""
-    echo "paused ${paused_by_us[*]} ($(active_reasons))"
+    echo "paused ${paused_by_us[*]}"
 }
 
 resume_media() {
@@ -142,7 +163,9 @@ resume_media() {
 }
 
 set_reason() {       # NAME 0|1: update one reason, then pause or resume
+    [[ "${reason[$1]:-0}" == "$2" ]] && return 0
     reason[$1]=$2
+    echo "$1 $( (($2)) && echo on || echo off)"
     if [[ -n "$(active_reasons)" ]]; then
         ((paused)) || { paused=1; pause_media; }
     else
@@ -156,21 +179,9 @@ sync_with_tool() {   # ask the dictation tool once, if we know how
     if dictation_running; then set_reason dictation 1; else set_reason dictation 0; fi
 }
 
-# --------------------------------------------------------- event producers --
-# Each producer prints lines into one stream:
+# Event producers print into one stream:
 #   toggle | cancel          dictation key presses (keys)
 #   NAME on | NAME off       a reason changed (hex, mic, signals)
-resolve_key() {      # "auto:FALLBACK" -> Hex's own shortcut, else FALLBACK
-    local spec=$1 setting=$2 value
-    [[ "$spec" == auto:* ]] || { printf '%s' "$spec"; return; }
-    if command -v hex >/dev/null && value=$(hex settings get "$setting" 2>/dev/null) &&
-        [[ -n "$value" ]]; then
-        printf '%s' "$value"
-    else
-        printf '%s' "${spec#auto:}"
-    fi
-}
-
 hex_events() {
     local line re='"state":"([a-z_]+)"'
     while IFS= read -r line; do
@@ -181,12 +192,12 @@ hex_events() {
 
 mic_events() {
     local line
-    check() { if mic_dictating; then echo "dictation on"; else echo "dictation off"; fi; }
-    check
+    mic_check() { if mic_dictating; then echo "dictation on"; else echo "dictation off"; fi; }
+    mic_check
     while IFS= read -r line; do
         [[ "$line" == *source-output* ]] || continue
         while IFS= read -r -t "$SETTLE" _; do :; done
-        check
+        mic_check
     done < <(pactl subscribe)
 }
 
@@ -203,60 +214,364 @@ events() {
     kill "$signals" 2>/dev/null  # detector ended: close the stream so systemd restarts us
 }
 
-# -------------------------------------------------------------- subcommands --
-case "${1:-}" in
-    --list)
-        printf 'CORKED\tAPP NAME\tBINARY\n'
-        recording_streams
-        exit 0 ;;
-    signal)
-        [[ "${2:-}" =~ ^[a-z0-9_-]+$ && "${3:-}" =~ ^(on|off)$ ]] ||
-            { echo "usage: pause-on-dictate signal NAME on|off" >&2; exit 2; }
-        [[ -p "$FIFO" ]] && timeout 2 bash -c 'printf "%s\n" "$1" > "$2"' _ "$2 $3" "$FIFO" ||
-            { echo "pause-on-dictate is not running" >&2; exit 1; }
-        exit 0 ;;
-    "") ;;
-    *)  echo "usage: pause-on-dictate [signal NAME on|off | --list]" >&2; exit 2 ;;
-esac
+cmd_run() {
+    local cmd needs=(pactl playerctl) ev rc verify=0
+    [[ "$DETECT" =~ ^(keys|hex|mic|none)$ ]] ||
+        { echo "unknown DETECT=$DETECT (use keys, hex, mic or none)" >&2; exit 2; }
+    [[ "$DETECT" == hex ]] && needs+=(hex)
+    [[ "$DETECT" == keys ]] && needs+=("$HOTKEY_WATCH")
+    for cmd in "${needs[@]}"; do
+        command -v "$cmd" >/dev/null || { echo "missing: $cmd" >&2; exit 1; }
+    done
 
-# --------------------------------------------------------------------- main --
-needs=(pactl playerctl)
-[[ "$DETECT" == hex ]] && needs+=(hex)
-[[ "$DETECT" == keys ]] && needs+=("$HOTKEY_WATCH")
-for cmd in "${needs[@]}"; do
-    command -v "$cmd" >/dev/null || { echo "missing: $cmd" >&2; exit 1; }
-done
-[[ "$DETECT" =~ ^(keys|hex|mic|none)$ ]] ||
-    { echo "unknown DETECT=$DETECT (use keys, hex, mic or none)" >&2; exit 2; }
+    trap '[[ -n "$fading_to" ]] && set_volume "$fading_to"' EXIT
+    trap 'exit 0' INT TERM
+    mkdir -p "$RUNDIR"
+    [[ -p "$FIFO" ]] || { rm -f "$FIFO"; mkfifo -m 600 "$FIFO"; }
 
-mkdir -p "$(dirname "$FIFO")"
-[[ -p "$FIFO" ]] || { rm -f "$FIFO"; mkfifo -m 600 "$FIFO"; }
+    if [[ "$DETECT" == keys ]]; then
+        TOGGLE=$(resolve_key "$TOGGLE_KEY" dictation_hotkey)
+        CANCEL=$(resolve_key "$CANCEL_KEY" cancel_hotkey)
+        echo "dictation keys: toggle=$TOGGLE cancel=$CANCEL"
+        sync_with_tool
+    else
+        echo "dictation detection: $DETECT"
+    fi
 
-if [[ "$DETECT" == keys ]]; then
-    TOGGLE=$(resolve_key "$TOGGLE_KEY" dictation_hotkey)
-    CANCEL=$(resolve_key "$CANCEL_KEY" cancel_hotkey)
-    echo "dictation keys: toggle=$TOGGLE cancel=$CANCEL"
-    sync_with_tool
-else
-    echo "dictation detection: $DETECT"
-fi
+    # One loop handles every event. After a key press it asks the dictation
+    # tool once (VERIFY_DELAY later) to fix any mismatch; nothing runs otherwise.
+    while :; do
+        if ((verify)); then IFS= read -r -t "$VERIFY_DELAY" ev; rc=$?
+        else IFS= read -r ev; rc=$?; fi
+        if ((rc > 128)); then verify=0; sync_with_tool; continue; fi
+        ((rc == 0)) || break
+        case "$ev" in
+            toggle)
+                if ((${reason[dictation]:-0})); then set_reason dictation 0; else set_reason dictation 1; fi
+                verify=1 ;;
+            cancel)
+                ((${reason[dictation]:-0})) && { set_reason dictation 0; verify=1; } ;;
+            *" on")  [[ "${ev% on}" =~ ^[a-z0-9_-]+$ ]] && set_reason "${ev% on}" 1 ;;
+            *" off") [[ "${ev% off}" =~ ^[a-z0-9_-]+$ ]] && set_reason "${ev% off}" 0 ;;
+        esac
+        declare -F dictation_running >/dev/null || verify=0
+    done < <(events)
+}
 
-# One loop handles every event. After a key press it asks the dictation tool
-# once (VERIFY_DELAY later) to fix any mismatch; nothing runs otherwise.
-verify=0
-while :; do
-    if ((verify)); then IFS= read -r -t "$VERIFY_DELAY" ev; rc=$?
-    else IFS= read -r ev; rc=$?; fi
-    if ((rc > 128)); then verify=0; sync_with_tool; continue; fi
-    ((rc == 0)) || break
-    case "$ev" in
-        toggle)
-            if ((${reason[dictation]:-0})); then set_reason dictation 0; else set_reason dictation 1; fi
-            verify=1 ;;
-        cancel)
-            ((${reason[dictation]:-0})) && { set_reason dictation 0; verify=1; } ;;
-        *" on")  [[ "${ev% on}" =~ ^[a-z0-9_-]+$ ]] && set_reason "${ev% on}" 1 ;;
-        *" off") [[ "${ev% off}" =~ ^[a-z0-9_-]+$ ]] && set_reason "${ev% off}" 0 ;;
+cmd_signal() {
+    [[ "${1:-}" =~ ^[a-z0-9_-]+$ && "${2:-}" =~ ^(on|off)$ ]] ||
+        { echo "usage: pause-on-dictate signal NAME on|off" >&2; exit 2; }
+    send_signal "$1 $2" || { echo "pause-on-dictate is not running" >&2; exit 1; }
+}
+
+send_signal() {
+    [[ -p "$FIFO" ]] && timeout 2 bash -c 'printf "%s\n" "$1" > "$2"' _ "$1" "$FIFO"
+}
+
+# ================================================================ browsers ==
+# command<TAB>config dir (under ~/.config)<TAB>display name
+BROWSERS=$'google-chrome\tgoogle-chrome\tGoogle Chrome
+chromium\tchromium\tChromium
+chromium-browser\tchromium\tChromium
+brave-browser\tBraveSoftware/Brave-Browser\tBrave
+microsoft-edge\tmicrosoft-edge\tMicrosoft Edge
+vivaldi\tvivaldi\tVivaldi'
+
+# Prints: browser<TAB>profile dir<TAB>profile name<TAB>loaded<TAB>enabled<TAB>path
+# for every profile of every installed browser. loaded/enabled are yes/no.
+scan_profiles() {
+    BROWSERS="$BROWSERS" EXT_ID="$EXT_ID" python3 - <<'EOF'
+import json, os
+ext, seen = os.environ["EXT_ID"], set()
+for line in os.environ["BROWSERS"].splitlines():
+    _, cfg, name = line.split("\t")
+    root = os.path.expanduser(f"~/.config/{cfg}")
+    if root in seen or not os.path.isdir(root):
+        continue
+    seen.add(root)
+    try:
+        info = json.load(open(os.path.join(root, "Local State")))["profile"]["info_cache"]
+    except Exception:
+        info = {}
+    for d in sorted(os.listdir(root)):
+        if not os.path.isfile(os.path.join(root, d, "Preferences")):
+            continue
+        entry = None
+        for f in ("Secure Preferences", "Preferences"):
+            try:
+                s = json.load(open(os.path.join(root, d, f)))["extensions"]["settings"].get(ext)
+                entry = entry or s
+            except Exception:
+                pass
+        label = info.get(d, {}).get("name", d)
+        if entry:
+            enabled = not entry.get("disable_reasons") and entry.get("state", 1) != 0
+            print(name, d, label, "yes", "yes" if enabled else "no", entry.get("path", ""), sep="\t")
+        else:
+            print(name, d, label, "no", "no", "", sep="\t")
+EOF
+}
+
+write_host_manifest() {  # $1 = browser config dir under ~/.config
+    local d="$HOME/.config/$1/NativeMessagingHosts"
+    mkdir -p "$d"
+    printf '{"name":"%s","description":"pause-on-dictate","path":"%s","type":"stdio","allowed_origins":["chrome-extension://%s/"]}\n' \
+        "$HOST_NAME" "$SHAREDIR/native-host.py" "$EXT_ID" > "$d/$HOST_NAME.json"
+}
+
+copy_to_clipboard() {
+    if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v wl-copy >/dev/null; then
+        printf '%s' "$1" | wl-copy 2>/dev/null
+    elif command -v xclip >/dev/null; then
+        printf '%s' "$1" | xclip -selection clipboard 2>/dev/null
+    elif command -v xsel >/dev/null; then
+        printf '%s' "$1" | xsel --clipboard --input 2>/dev/null
+    else
+        return 1
+    fi
+}
+
+# =================================================================== setup ==
+cmd_setup() {
+    local want_browser="" want_profile="" line bin cfg bname profiles=() i choice
+    while (($#)); do
+        case "$1" in
+            --browser) want_browser=${2:-}; shift 2 ;;
+            --profile) want_profile=${2:-}; shift 2 ;;
+            *) usage >&2; exit 2 ;;
+        esac
+    done
+    local ext_dir="$SHAREDIR/chrome-extension"
+    [[ -f "$ext_dir/manifest.json" ]] ||
+        { echo "Extension files not found in $ext_dir. Run 'make install' first." >&2; exit 1; }
+
+    echo "1. Service"
+    if systemctl --user is-active -q pause-on-dictate; then
+        echo "   already running"
+    else
+        systemctl --user enable --now pause-on-dictate && echo "   started, and set to start at login"
+    fi
+
+    echo "2. Browser"
+    bin=""
+    while IFS=$'\t' read -r b c n; do
+        [[ -n "$want_browser" && "$b" != "$want_browser" && "$n" != "$want_browser" ]] && continue
+        command -v "$b" >/dev/null || continue
+        bin=$b cfg=$c bname=$n; break
+    done <<<"$BROWSERS"
+    [[ -n "$bin" ]] || { echo "   no supported browser found${want_browser:+ matching '$want_browser'}" >&2; exit 1; }
+    write_host_manifest "$cfg"
+    echo "   $bname (helper registered)"
+
+    echo "3. Profile"
+    mapfile -t profiles < <(scan_profiles | awk -F'\t' -v n="$bname" '$1 == n')
+    ((${#profiles[@]})) || { echo "   no $bname profile found; open $bname once first" >&2; exit 1; }
+    if [[ -n "$want_profile" ]]; then
+        choice=""
+        for i in "${!profiles[@]}"; do
+            IFS=$'\t' read -r _ d n _ <<<"${profiles[$i]}"
+            [[ "$d" == "$want_profile" || "$n" == "$want_profile" ]] && choice=$i
+        done
+        [[ -n "$choice" ]] || { echo "   no profile named '$want_profile'" >&2; exit 1; }
+    elif ((${#profiles[@]} == 1)) || [[ ! -t 0 ]]; then
+        choice=0
+    else
+        echo "   Which profile do you use for Google Meet?"
+        for i in "${!profiles[@]}"; do
+            IFS=$'\t' read -r _ d n loaded _ <<<"${profiles[$i]}"
+            printf '     %d) %s (%s)%s\n' $((i + 1)) "$n" "$d" "$([[ $loaded == yes ]] && echo '  - already installed')"
+        done
+        read -r -p "   Number [1]: " i
+        i=${i:-1}
+        [[ "$i" =~ ^[0-9]+$ ]] && ((i >= 1 && i <= ${#profiles[@]})) ||
+            { echo "   not a valid choice" >&2; exit 1; }
+        choice=$((i - 1))
+    fi
+    local pdir pname loaded enabled
+    IFS=$'\t' read -r _ pdir pname loaded enabled _ <<<"${profiles[$choice]}"
+    echo "   $pname ($pdir)"
+
+    echo "4. Extension"
+    if [[ "$loaded" == yes && "$enabled" == yes ]]; then
+        echo "   already installed and on in this profile."
+        echo
+        echo "Reload any open Google Meet tabs, then check with: pause-on-dictate doctor"
+        return 0
+    fi
+    if copy_to_clipboard "$ext_dir"; then
+        echo "   Folder path copied to your clipboard."
+    fi
+    setsid -f "$bin" --profile-directory="$pdir" "chrome://extensions/" >/dev/null 2>&1
+    cat <<EOF
+   Opening the extensions page in $bname ($pname). In that tab:
+     a. Turn on "Developer mode" (top right).
+     b. Click "Load unpacked".
+     c. In the file picker press Ctrl+L, paste (Ctrl+V) and press Enter:
+        $ext_dir
+   If the page did not open, go to chrome://extensions in that profile.
+
+EOF
+    if [[ -t 0 ]]; then
+        read -r -p "   Press Enter once it is loaded... " _
+        echo -n "   Checking"
+        # The browser saves its settings a few seconds after a change.
+        for i in $(seq 15); do
+            if scan_profiles | awk -F'\t' -v n="$bname" -v d="$pdir" \
+                '$1 == n && $2 == d && $4 == "yes" && $5 == "yes" { f = 1 } END { exit !f }'; then
+                echo " installed."
+                echo
+                echo "Done. Reload any open Google Meet tabs, then unmute to test."
+                echo "Check everything with: pause-on-dictate doctor"
+                return 0
+            fi
+            echo -n "."
+            sleep 1
+        done
+        echo
+        echo "   Not seen yet. If you loaded it, run 'pause-on-dictate doctor' in a minute."
+        return 1
+    fi
+    echo "Then check with: pause-on-dictate doctor"
+}
+
+# ================================================================== doctor ==
+n_fail=0 n_warn=0
+section() { printf '\n%s\n' "$1"; }
+ok()   { printf '  OK    %s\n' "$1"; }
+info() { printf '  --    %s\n' "$1"; }
+warn() { printf '  WARN  %s\n' "$1"; [[ -n "${2:-}" ]] && printf '        fix: %s\n' "$2"; n_warn=$((n_warn + 1)); }
+fail() { printf '  FAIL  %s\n' "$1"; [[ -n "${2:-}" ]] && printf '        fix: %s\n' "$2"; n_fail=$((n_fail + 1)); }
+
+cmd_doctor() {
+    local t running=0
+    echo "pause-on-dictate doctor"
+
+    section "Service"
+    for t in pactl playerctl python3; do
+        command -v "$t" >/dev/null && ok "$t installed" || fail "$t not installed" "install it with your package manager"
+    done
+    if systemctl --user is-active -q pause-on-dictate; then
+        running=1; ok "service is running"
+    else
+        fail "service is not running" "systemctl --user enable --now pause-on-dictate  (errors: journalctl --user -u pause-on-dictate -n 20)"
+    fi
+    systemctl --user is-enabled -q pause-on-dictate 2>/dev/null && ok "starts at login" ||
+        warn "does not start at login" "systemctl --user enable pause-on-dictate"
+    if ((running)); then
+        send_signal "doctor off" && ok "accepts signals" ||
+            fail "service does not accept signals" "systemctl --user restart pause-on-dictate"
+    fi
+    [[ -f "$CONFIG" ]] && info "config: $CONFIG" || info "config: none (using defaults)"
+
+    section "Dictation ($DETECT mode)"
+    case "$DETECT" in
+        keys)
+            info "shortcut: $(resolve_key "$TOGGLE_KEY" dictation_hotkey), cancel: $(resolve_key "$CANCEL_KEY" cancel_hotkey)"
+            id -nG | grep -qw input && ok "you are in the input group" ||
+                fail "you are not in the input group" "sudo usermod -aG input \"\$USER\", then log out and back in"
+            local hk dev names=()
+            hk=$(pgrep -u "$(id -u)" -x hotkey-watch | head -n1)
+            if [[ -n "$hk" ]]; then
+                for dev in $(ls -l "/proc/$hk/fd" 2>/dev/null | grep -o 'event[0-9]*'); do
+                    names+=("$(cat "/sys/class/input/$dev/device/name" 2>/dev/null || echo "$dev")")
+                done
+                ((${#names[@]})) && ok "reading keyboard: $(IFS=,; echo "${names[*]}")" ||
+                    fail "key listener cannot read any keyboard" "log out and back in so the input group applies"
+            elif ((running)); then
+                fail "key listener is not running" "journalctl --user -u pause-on-dictate -n 20"
+            fi
+            ;;
+        hex)  command -v hex >/dev/null && ok "hex installed" || fail "hex not installed" ;;
+        mic)  info "matching recording apps: ${DICTATION_MATCH:-<any>}" ;;
+        none) info "dictation detection off (signals only)" ;;
     esac
-    declare -F dictation_running >/dev/null || verify=0
-done < <(events)
+    if command -v hex >/dev/null; then
+        if hex status --json >/dev/null 2>&1; then ok "Hex is running"; else warn "Hex is not running" "open Hex"; fi
+        [[ "$(hex settings get shortcut_mode 2>/dev/null)" == toggle ]] && ok "Hex shortcut is in toggle mode" ||
+            warn "Hex shortcut is not in toggle mode" "hex settings set shortcut_mode toggle, or use DETECT=hex"
+    fi
+
+    section "Audio"
+    if pactl info >/dev/null 2>&1; then
+        ok "audio server: $(pactl info | sed -n 's/^Server Name: //p')"
+        local vol; vol=$(get_volume)
+        [[ -n "$vol" ]] && ok "volume readable ($vol%)" || fail "cannot read the output volume"
+    else
+        fail "cannot reach the audio server" "is PipeWire or PulseAudio running?"
+    fi
+    local players
+    players=$(playerctl -l 2>/dev/null | paste -sd, -)
+    [[ -n "$players" ]] && ok "media players found: $players" || info "no media players open right now"
+
+    section "Google Meet"
+    local host="$SHAREDIR/native-host.py" reply
+    if [[ -x "$host" ]]; then
+        ok "helper installed"
+        # Run it the way the browser does: minimal environment, Chrome's message format.
+        reply=$(python3 -c 'import sys,struct; d=b"{\"source\":\"doctor\",\"on\":false}"; sys.stdout.buffer.write(struct.pack("=I",len(d))+d)' |
+            env -i HOME="$HOME" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" "$host" 2>&1 | tail -c +5)
+        if [[ "$reply" == *'"ok": true'* ]]; then ok "helper works and reaches the service"
+        elif [[ "$reply" == *'not running'* ]]; then fail "helper works but the service is not running" "systemctl --user enable --now pause-on-dictate"
+        else fail "helper failed: ${reply:-no output}" "make install"; fi
+    else
+        fail "helper not installed at $host" "make install"
+    fi
+
+    local b c n found=0 browsers_seen=0 line
+    while IFS=$'\t' read -r b c n; do
+        [[ -d "$HOME/.config/$c" ]] || continue
+        [[ " $browsers_seen " == *" $c "* ]] && continue
+        browsers_seen+=" $c"
+        if grep -q "$EXT_ID" "$HOME/.config/$c/NativeMessagingHosts/$HOST_NAME.json" 2>/dev/null &&
+            grep -q "\"$host\"" "$HOME/.config/$c/NativeMessagingHosts/$HOST_NAME.json"; then
+            ok "helper registered with $n"
+        else
+            fail "helper not registered with $n" "pause-on-dictate setup --browser $b"
+        fi
+    done <<<"$BROWSERS"
+
+    while IFS=$'\t' read -r n d pname loaded enabled path; do
+        [[ "$loaded" == yes ]] || continue
+        found=1
+        if [[ "$enabled" != yes ]]; then
+            fail "extension is turned off in $n profile '$pname'" "turn it on at chrome://extensions in that profile"
+        elif [[ "$path" != "$SHAREDIR/chrome-extension" ]]; then
+            warn "extension in $n profile '$pname' is loaded from $path" "remove it and run: pause-on-dictate setup"
+        else
+            ok "extension installed in $n profile '$pname'"
+        fi
+    done < <(scan_profiles)
+    ((found)) || fail "extension is not installed in any browser profile" "pause-on-dictate setup"
+
+    if [[ -f "$EXT_STATUS" ]]; then
+        reply=$(python3 - "$EXT_STATUS" <<'EOF'
+import json, sys, time
+s = json.load(open(sys.argv[1]))
+age = int(time.time() - s["time"])
+when = f"{age}s ago" if age < 120 else f"{age // 60} min ago"
+print(f"mic {'on' if s['on'] else 'off'} - {s.get('detail', '')} ({when})")
+EOF
+)
+        ok "last report from Meet: $reply"
+        [[ "$reply" == *"not found"* ]] &&
+            info "if you were in a call when this was sent, Meet's page changed: report it on GitHub"
+    elif ((found)); then
+        warn "no report from Meet since you logged in" \
+            "open a meet.google.com tab, or reload ones opened before the extension was installed"
+    fi
+
+    echo
+    if ((n_fail)); then echo "$n_fail problem(s) found."; return 1; fi
+    ((n_warn)) && echo "Works, with $n_warn warning(s)." || echo "Everything looks good."
+}
+
+# ==================================================================== main ==
+case "${1:-run}" in
+    run)               cmd_run ;;
+    setup)             shift; cmd_setup "$@" ;;
+    doctor)            cmd_doctor ;;
+    signal)            shift; cmd_signal "$@" ;;
+    list-mic|--list)   printf 'CORKED\tAPP NAME\tBINARY\n'; recording_streams ;;
+    help|-h|--help)    usage ;;
+    *)                 usage >&2; exit 2 ;;
+esac

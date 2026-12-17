@@ -7,19 +7,21 @@
 const MIC_BUTTON =
   '[data-is-muted][aria-label*="microphone" i], [data-is-muted][aria-label*="ctrl + d" i]';
 
-let last = false;
+let last = null; // "on" | "off" | "missing"; null forces a first report
 let scheduled = false;
 
-function micOn() {
+function micState() {
   const button = document.querySelector(MIC_BUTTON);
-  // No button means the call has ended (or not loaded): treat the mic as off.
-  return button !== null && button.getAttribute("data-is-muted") === "false";
+  if (!button) return "missing"; // not in a call (or Meet changed its page)
+  return button.getAttribute("data-is-muted") === "false" ? "on" : "off";
 }
 
-function report(on) {
-  if (on === last) return;
-  last = on;
-  chrome.runtime.sendMessage({ micOn: on }).catch(() => {});
+function report(state) {
+  if (state === last) return;
+  last = state;
+  const detail = state === "missing" ? "mic button not found" : "mic button found";
+  console.debug(`pause-on-dictate: mic ${state}`);
+  chrome.runtime.sendMessage({ micOn: state === "on", detail }).catch(() => {});
 }
 
 // Meet changes its page constantly; check at most every 200 ms.
@@ -28,7 +30,7 @@ function schedule() {
   scheduled = true;
   setTimeout(() => {
     scheduled = false;
-    report(micOn());
+    report(micState());
   }, 200);
 }
 
@@ -40,4 +42,4 @@ new MutationObserver(schedule).observe(document.documentElement, {
 });
 schedule();
 
-addEventListener("pagehide", () => report(false));
+addEventListener("pagehide", () => report("missing"));
