@@ -319,7 +319,9 @@ chromium\tchromium\tChromium
 chromium-browser\tchromium\tChromium
 brave-browser\tBraveSoftware/Brave-Browser\tBrave
 microsoft-edge\tmicrosoft-edge\tMicrosoft Edge
-vivaldi\tvivaldi\tVivaldi'
+vivaldi\tvivaldi\tVivaldi
+helium\tnet.imput.helium\tHelium
+helium-browser\tnet.imput.helium\tHelium'
 
 # Prints: browser<TAB>profile dir<TAB>profile name<TAB>loaded<TAB>enabled<TAB>path
 # for every profile of every installed browser. loaded/enabled are yes/no.
@@ -377,7 +379,7 @@ copy_to_clipboard() {
 
 # =================================================================== setup ==
 cmd_setup() {
-    local want_browser="" want_profile="" line bin cfg bname profiles=() i choice
+    local want_browser="" want_profile="" profiles=() i choice
     while (($#)); do
         case "$1" in
             --browser) want_browser=${2:-}; shift 2 ;;
@@ -389,93 +391,72 @@ cmd_setup() {
     [[ -f "$ext_dir/manifest.json" ]] ||
         { echo "Extension files not found in $ext_dir. Run 'make install' first." >&2; exit 1; }
 
-    echo "1. Service"
-    if systemctl --user is-active -q pause-on-dictate; then
-        echo "   already running"
-    else
-        systemctl --user enable --now pause-on-dictate && echo "   started, and set to start at login"
-    fi
+    systemctl --user is-active -q pause-on-dictate ||
+        systemctl --user enable --now pause-on-dictate ||
+        { echo "Could not start the service; see: pause-on-dictate doctor" >&2; exit 1; }
 
-    echo "2. Browser"
-    bin=""
+    # Every profile of every installed browser, in one list.
+    local -A bins=() cfgs=()
+    local b c n d pname loaded enabled
     while IFS=$'\t' read -r b c n; do
-        [[ -n "$want_browser" && "$b" != "$want_browser" && "$n" != "$want_browser" ]] && continue
-        command -v "$b" >/dev/null || continue
-        bin=$b cfg=$c bname=$n; break
+        [[ -n "$want_browser" && "$b" != "$want_browser" && "${n,,}" != "${want_browser,,}" ]] && continue
+        [[ -z "${bins[$n]:-}" ]] && command -v "$b" >/dev/null || continue
+        bins[$n]=$b cfgs[$n]=$c
     done <<<"$BROWSERS"
-    [[ -n "$bin" ]] || { echo "   no supported browser found${want_browser:+ matching '$want_browser'}" >&2; exit 1; }
-    write_host_manifest "$cfg"
-    echo "   $bname (helper registered)"
+    ((${#bins[@]})) || { echo "No supported browser found${want_browser:+ matching '$want_browser'}." >&2; exit 1; }
+    while IFS=$'\t' read -r n d pname loaded enabled _; do
+        [[ -n "$n" && -n "${bins[$n]:-}" ]] || continue
+        [[ -z "$want_profile" || "$d" == "$want_profile" || "$pname" == "$want_profile" ]] || continue
+        profiles+=("$n"$'\t'"$d"$'\t'"$pname"$'\t'"$loaded"$'\t'"$enabled")
+    done < <(scan_profiles)
+    ((${#profiles[@]})) ||
+        { echo "No browser profile found${want_profile:+ named '$want_profile'}. Open your browser once first." >&2; exit 1; }
 
-    echo "3. Profile"
-    mapfile -t profiles < <(scan_profiles | awk -F'\t' -v n="$bname" '$1 == n')
-    ((${#profiles[@]})) || { echo "   no $bname profile found; open $bname once first" >&2; exit 1; }
-    if [[ -n "$want_profile" ]]; then
-        choice=""
+    choice=0
+    if ((${#profiles[@]} > 1)) && [[ -z "$want_profile" && -t 0 ]]; then
         for i in "${!profiles[@]}"; do
-            IFS=$'\t' read -r _ d n _ <<<"${profiles[$i]}"
-            [[ "$d" == "$want_profile" || "$n" == "$want_profile" ]] && choice=$i
+            IFS=$'\t' read -r n d pname loaded enabled <<<"${profiles[$i]}"
+            printf '%2d) %s: %s%s\n' $((i + 1)) "$n" "$pname" "$([[ $loaded == yes ]] && echo ' (installed)')"
         done
-        [[ -n "$choice" ]] || { echo "   no profile named '$want_profile'" >&2; exit 1; }
-    elif ((${#profiles[@]} == 1)) || [[ ! -t 0 ]]; then
-        choice=0
-    else
-        echo "   Which profile do you use for Google Meet?"
-        for i in "${!profiles[@]}"; do
-            IFS=$'\t' read -r _ d n loaded _ <<<"${profiles[$i]}"
-            printf '     %d) %s (%s)%s\n' $((i + 1)) "$n" "$d" "$([[ $loaded == yes ]] && echo '  - already installed')"
-        done
-        read -r -p "   Number [1]: " i
+        read -r -p "Which profile? [1] " i
         i=${i:-1}
         [[ "$i" =~ ^[0-9]+$ ]] && ((i >= 1 && i <= ${#profiles[@]})) ||
-            { echo "   not a valid choice" >&2; exit 1; }
+            { echo "Not a valid choice." >&2; exit 1; }
         choice=$((i - 1))
     fi
-    local pdir pname loaded enabled
-    IFS=$'\t' read -r _ pdir pname loaded enabled _ <<<"${profiles[$choice]}"
-    echo "   $pname ($pdir)"
+    IFS=$'\t' read -r n d pname loaded enabled <<<"${profiles[$choice]}"
+    write_host_manifest "${cfgs[$n]}"
 
-    echo "4. Extension"
     if [[ "$loaded" == yes && "$enabled" == yes ]]; then
-        echo "   already installed and on in this profile."
-        echo
-        echo "Reload any open Google Meet tabs, then check with: pause-on-dictate doctor"
+        echo "Already installed in $n: $pname."
         return 0
     fi
-    if copy_to_clipboard "$ext_dir"; then
-        echo "   Folder path copied to your clipboard."
-    fi
-    setsid -f "$bin" --profile-directory="$pdir" "chrome://extensions/" >/dev/null 2>&1
+    local copied=""
+    copy_to_clipboard "$ext_dir" && copied=" (copied)"
+    setsid -f "${bins[$n]}" --profile-directory="$d" "chrome://extensions/" >/dev/null 2>&1
     cat <<EOF
-   Opening the extensions page in $bname ($pname). In that tab:
-     a. Turn on "Developer mode" (top right).
-     b. Click "Load unpacked".
-     c. In the file picker press Ctrl+L, paste (Ctrl+V) and press Enter:
-        $ext_dir
-   If the page did not open, go to chrome://extensions in that profile.
-
+In $n ($pname), at chrome://extensions:
+  1. Turn on "Developer mode"
+  2. Click "Load unpacked"
+  3. Ctrl+L, paste the folder path, Enter
+     $ext_dir$copied
 EOF
-    if [[ -t 0 ]]; then
-        read -r -p "   Press Enter once it is loaded... " _
-        echo -n "   Checking"
-        # The browser saves its settings a few seconds after a change.
-        for i in $(seq 15); do
-            if scan_profiles | awk -F'\t' -v n="$bname" -v d="$pdir" \
-                '$1 == n && $2 == d && $4 == "yes" && $5 == "yes" { f = 1 } END { exit !f }'; then
-                echo " installed."
-                echo
-                echo "Done. Reload any open Google Meet tabs, then unmute to test."
-                echo "Check everything with: pause-on-dictate doctor"
-                return 0
-            fi
-            echo -n "."
-            sleep 1
-        done
-        echo
-        echo "   Not seen yet. If you loaded it, run 'pause-on-dictate doctor' in a minute."
-        return 1
-    fi
-    echo "Then check with: pause-on-dictate doctor"
+    [[ -t 0 ]] || return 0
+    echo -n "Waiting (Ctrl+C to skip)"
+    # The browser saves its settings a few seconds after a change.
+    for i in $(seq 90); do
+        if scan_profiles | awk -F'\t' -v n="$n" -v d="$d" \
+            '$1 == n && $2 == d && $4 == "yes" && $5 == "yes" { f = 1 } END { exit !f }'; then
+            echo
+            echo "Installed. Reload any open Meet tabs."
+            return 0
+        fi
+        echo -n "."
+        sleep 2
+    done
+    echo
+    echo "Not detected yet. Check later with: pause-on-dictate doctor"
+    return 1
 }
 
 # ================================================================== doctor ==

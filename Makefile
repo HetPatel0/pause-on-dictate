@@ -8,7 +8,7 @@ INPUT_CODES ?= /usr/include/linux/input-event-codes.h
 HOST_NAME = com.github.soham901.pause_on_dictate
 EXT_ID    = ciembbddflapbnfhhmelkbgdboilihkp
 # Chromium-based browsers that get the native messaging host, if installed.
-BROWSERS  = google-chrome chromium BraveSoftware/Brave-Browser microsoft-edge vivaldi
+BROWSERS  = google-chrome chromium BraveSoftware/Brave-Browser microsoft-edge vivaldi net.imput.helium
 
 all: hotkey-watch
 

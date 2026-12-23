@@ -52,8 +52,8 @@ It adds Google Meet support, and lets several playing tabs be paused and
 resumed together (without it, a browser can only resume one tab). It asks
 which browser profile to use, opens its extensions page and copies the
 extension folder to your clipboard, then confirms it's installed.
-Works with Chrome, Chromium, Brave, Edge and Vivaldi (`--browser brave-browser`
-to pick one).
+Works with Chrome, Chromium, Brave, Edge, Vivaldi and Helium (`--browser helium`
+to list only that one).
 
 Click the extension's toolbar button to choose what unmuting does:
 
