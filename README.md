@@ -5,8 +5,10 @@ Pauses your music while you talk, and resumes it when you're done.
 - **Dictation:** press your dictation shortcut (Ctrl+Shift+X by default) and
   the music fades out. Press it again and it fades back in.
 - **Google Meet (optional):** unmute and the music pauses. Mute again and it
-  resumes. For client calls, switch the extension to "Stop" and unmuting stops
-  the music for good.
+  resumes. It can do the same when others speak. For client calls, switch the
+  extension to "Stop" and the music stops for good.
+- **Browsers:** the extension works with Chrome, Chromium, Brave, Edge,
+  Vivaldi and Helium.
 
 Only what it paused gets resumed. Works on any Linux desktop with systemd and
 PipeWire or PulseAudio, and any player that supports MPRIS (Spotify, browsers,
@@ -49,11 +51,19 @@ pause-on-dictate setup
 ```
 
 It adds Google Meet support, and lets several playing tabs be paused and
-resumed together (without it, a browser can only resume one tab). It asks
-which browser profile to use, opens its extensions page and copies the
-extension folder to your clipboard, then confirms it's installed.
-Works with Chrome, Chromium, Brave, Edge, Vivaldi and Helium (`--browser helium`
-to list only that one).
+resumed together (without it, a browser can only resume one tab). If you have
+more than one browser profile, it asks which to use:
+
+```
+ 1) Google Chrome: Work
+ 2) Helium: You
+Which profile? [1]
+```
+
+It then opens that browser's extensions page, copies the extension folder path
+to your clipboard, shows the three clicks to make and confirms once the
+extension is installed. To list only one browser, add its name, for example
+`--browser helium`.
 
 Click the extension's toolbar button to choose what unmuting does:
 
