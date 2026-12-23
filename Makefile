@@ -28,7 +28,7 @@ install: hotkey-watch
 	install -Dm644 pause-on-dictate.service $(UNITDIR)/pause-on-dictate.service
 	install -Dm755 chrome-extension/native-host.py $(SHAREDIR)/native-host.py
 	install -Dm644 -t $(SHAREDIR)/chrome-extension \
-	  chrome-extension/manifest.json chrome-extension/meet.js chrome-extension/background.js \
+	  chrome-extension/manifest.json chrome-extension/meet.js chrome-extension/voices.js chrome-extension/background.js \
 	  chrome-extension/popup.html chrome-extension/popup.js chrome-extension/icon-*.png
 	@for b in $(BROWSERS); do \
 	  [ -d "$(HOME)/.config/$$b" ] || continue; \

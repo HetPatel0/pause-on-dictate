@@ -9,6 +9,7 @@
           margin-bottom: 6px; cursor: pointer; }
   label:has(input:checked) { border-color: #1a73e8; background: #e8f0fe; }
   input { margin: 0 6px 0 0; }
+  label.extra { margin: 10px 0 0; }
   small { display: block; color: #555; margin: 3px 0 0 20px; }
 </style>
 </head>
@@ -21,6 +22,10 @@
   <label>
     <input type="radio" name="mode" value="stop">Stop the music
     <small>Stays off after you mute. Good for client calls.</small>
+  </label>
+  <label class="extra">
+    <input type="checkbox" id="others">Also when others speak
+    <small>Does the same when anyone else in the call talks. A paused track comes back after a few seconds of quiet.</small>
   </label>
   <script src="popup.js"></script>
 </body>

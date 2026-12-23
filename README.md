@@ -62,6 +62,11 @@ Click the extension's toolbar button to choose what unmuting does:
 - **Stop the music:** it stays off after you mute. Handy for client calls
   where you play music while waiting and want it gone once you say hello.
 
+Tick **Also when others speak** to do the same whenever someone else in the
+call talks, even while you're muted. Paused music comes back after about four
+seconds of quiet. Anything audible from the call counts, including the sound
+of a shared video.
+
 ## Something not working?
 
 ```bash

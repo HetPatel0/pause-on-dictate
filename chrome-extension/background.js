@@ -1,9 +1,11 @@
-// Collects the mic state of every Meet tab and tells pause-on-dictate whether
-// any of them has the mic on. Closing a tab counts as turning its mic off.
+// Collects the state of every Meet tab and tells pause-on-dictate whether
+// someone is talking in any of them: you (mic on) or, if that option is ticked,
+// someone else. Closing a tab counts as both stopping.
 //
 // Two modes, picked from the toolbar button (see popup.html):
 //   pause  unmute pauses the music, mute resumes it
 //   stop   unmute stops the music and nothing resumes it
+// With "others" ticked, someone else speaking counts the same as unmuting.
 
 const HOST = "com.github.soham901.pause_on_dictate";
 let queue = Promise.resolve(); // apply updates one at a time
@@ -11,6 +13,15 @@ let queue = Promise.resolve(); // apply updates one at a time
 async function getMode() {
   const { mode = "pause" } = await chrome.storage.local.get("mode");
   return mode;
+}
+
+async function getOthers() {
+  const { others = false } = await chrome.storage.local.get("others");
+  return others;
+}
+
+function talking(tabs, others) {
+  return Object.values(tabs).some((t) => t.mic || (others && t.voice));
 }
 
 function send(on, detail, action) {
@@ -34,18 +45,23 @@ async function apply(wasOn, isOn, detail) {
   }
 }
 
-function setTab(tabId, on, detail) {
+// change is {mic: bool}, {voice: bool} or, for a closed tab, both.
+function setTab(tabId, change, detail) {
   queue = queue.then(async () => {
     // Session storage survives the service worker being put to sleep.
     const { tabs = {} } = await chrome.storage.session.get("tabs");
+    const others = await getOthers();
     const known = tabId in tabs;
-    const wasOn = Object.keys(tabs).length > 0;
-    if (on) tabs[tabId] = true;
+    const wasOn = talking(tabs, others);
+    const tab = { ...tabs[tabId], ...change };
+    if (tab.mic || tab.voice) tabs[tabId] = tab;
     else delete tabs[tabId];
     await chrome.storage.session.set({ tabs });
-    // A closed tab that never had its mic on: nothing to say.
-    if (detail === undefined && !known) return;
-    await apply(wasOn, Object.keys(tabs).length > 0, detail ?? "Meet tab closed");
+    const isOn = talking(tabs, others);
+    // A closed tab that never had anyone talking, or a voice that changes
+    // nothing: nothing to say.
+    if ((detail === undefined && !known) || (!("mic" in change) && wasOn === isOn)) return;
+    await apply(wasOn, isOn, detail ?? "Meet tab closed");
   });
 }
 
@@ -62,22 +78,32 @@ function showMode(mode) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (sender.tab && typeof msg.micOn === "boolean")
-    setTab(sender.tab.id, msg.micOn, String(msg.detail || ""));
+  if (!sender.tab) return;
+  if (typeof msg.micOn === "boolean")
+    setTab(sender.tab.id, { mic: msg.micOn }, String(msg.detail || ""));
+  else if (typeof msg.voice === "boolean")
+    setTab(sender.tab.id, { voice: msg.voice },
+      msg.voice ? "someone else is speaking" : "others are quiet");
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => setTab(tabId, false));
+chrome.tabs.onRemoved.addListener((tabId) => setTab(tabId, { mic: false, voice: false }));
 
-// Mode switched mid-call while unmuted: apply the new mode right away.
+// Settings changed mid-call: apply them right away.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes.mode) return;
-  const mode = changes.mode.newValue;
-  showMode(mode);
+  if (area !== "local" || (!changes.mode && !changes.others)) return;
+  if (changes.mode) showMode(changes.mode.newValue);
   queue = queue.then(async () => {
     const { tabs = {} } = await chrome.storage.session.get("tabs");
-    if (Object.keys(tabs).length === 0) return;
-    if (mode === "stop") send(true, "mode changed to stop", "stop");
-    else send(true, "mode changed to pause");
+    const others = await getOthers();
+    const isOn = talking(tabs, others);
+    if (changes.others) {
+      const wasOn = talking(tabs, changes.others.oldValue);
+      if (wasOn !== isOn) await apply(wasOn, isOn, "setting changed");
+    } else if (isOn) {
+      const mode = changes.mode.newValue;
+      if (mode === "stop") send(true, "mode changed to stop", "stop");
+      else send(true, "mode changed to pause");
+    }
   });
 });
 

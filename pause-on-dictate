@@ -606,7 +606,9 @@ import json, sys, time
 s = json.load(open(sys.argv[1]))
 age = int(time.time() - s["time"])
 when = f"{age}s ago" if age < 120 else f"{age // 60} min ago"
-print(f"mic {'on' if s['on'] else 'off'} - {s.get('detail', '')} ({when})")
+detail = s.get("detail", "")
+mic = "" if detail.startswith(("someone else", "others")) else f"mic {'on' if s['on'] else 'off'} - "
+print(f"{mic}{detail} ({when})")
 EOF
 )
         ok "last report from Meet: $reply"

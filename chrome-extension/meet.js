@@ -1,4 +1,5 @@
-// Watches the Meet microphone button and reports when your mic turns on or off.
+// Watches the Meet microphone button and reports when your mic turns on or off,
+// and passes on from voices.js whether someone else is speaking.
 // Event-driven: a MutationObserver fires only when the page changes.
 
 // The mic toggle carries data-is-muted. Its label names the microphone in
@@ -42,4 +43,16 @@ new MutationObserver(schedule).observe(document.documentElement, {
 });
 schedule();
 
-addEventListener("pagehide", () => report("missing"));
+function reportVoice(speaking) {
+  chrome.runtime.sendMessage({ voice: speaking }).catch(() => {});
+}
+
+addEventListener("message", (e) => {
+  if (e.source === window && typeof e.data?.pauseOnDictateVoice === "boolean")
+    reportVoice(e.data.pauseOnDictateVoice);
+});
+
+addEventListener("pagehide", () => {
+  report("missing");
+  reportVoice(false);
+});
