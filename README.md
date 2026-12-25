@@ -6,18 +6,19 @@ Needs Linux with systemd and PipeWire or PulseAudio.
 
 ## Install
 
-```bash
-sudo apt install playerctl pulseaudio-utils build-essential python3   # Debian, Ubuntu
-sudo dnf install playerctl pulseaudio-utils gcc make python3          # Fedora
-sudo pacman -S playerctl libpulse base-devel python                   # Arch
+Linux only.
 
-git clone https://github.com/soham901/pause-on-dictate.git
-cd pause-on-dictate
-make install
-sudo usermod -aG input "$USER"   # then log out and in
+```bash
+curl -fsSL https://raw.githubusercontent.com/soham901/pause-on-dictate/main/install.sh | bash
 ```
 
-The last command lets it read your shortcut. To skip it, set `DETECT=mic`.
+It may ask for your password. If it says so, log out and in once.
+
+Using an AI agent? Tell it:
+
+```
+Install pod by following https://github.com/soham901/pause-on-dictate/blob/main/INSTALL.md
+```
 
 ## Use
 
@@ -28,7 +29,7 @@ Press your dictation shortcut (`Ctrl+Shift+X`). Music stops. Press again, it res
 For Google Meet, and for resuming more than one tab.
 
 ```bash
-pause-on-dictate setup
+pod setup
 ```
 
 Works with Chrome, Chromium, Brave, Edge, Vivaldi and Helium.
@@ -58,15 +59,15 @@ Then run `systemctl --user restart pause-on-dictate`.
 ## Scripts
 
 ```bash
-pause-on-dictate signal call on     # pause
-pause-on-dictate signal call off    # resume
-pause-on-dictate signal call stop   # stop for good
+pod signal call on     # pause
+pod signal call off    # resume
+pod signal call stop   # stop for good
 ```
 
 ## Help
 
 ```bash
-pause-on-dictate doctor                    # find problems
+pod doctor                    # find problems
 journalctl --user -u pause-on-dictate -f   # logs
 make uninstall                             # remove
 ```

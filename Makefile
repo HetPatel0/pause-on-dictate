@@ -23,8 +23,9 @@ hotkey-watch: hotkey-watch.c keynames.h
 
 install: hotkey-watch
 	install -Dm755 hotkey-watch $(BINDIR)/hotkey-watch
-	install -Dm755 pause-on-dictate $(BINDIR)/pause-on-dictate
-	sed -i 's|$$HOME/.local/share/pause-on-dictate}"|$(SHAREDIR)}"|' $(BINDIR)/pause-on-dictate
+	install -Dm755 pod $(BINDIR)/pod
+	rm -f $(BINDIR)/pause-on-dictate  # the command's old name
+	sed -i 's|$$HOME/.local/share/pause-on-dictate}"|$(SHAREDIR)}"|' $(BINDIR)/pod
 	install -Dm644 pause-on-dictate.service $(UNITDIR)/pause-on-dictate.service
 	install -Dm755 chrome-extension/native-host.py $(SHAREDIR)/native-host.py
 	install -Dm644 -t $(SHAREDIR)/chrome-extension \
@@ -40,11 +41,11 @@ install: hotkey-watch
 	systemctl --user daemon-reload
 	systemctl --user enable pause-on-dictate
 	systemctl --user restart pause-on-dictate
-	@echo "Installed and running. Optional browser extension: pause-on-dictate setup"
+	@echo "Installed and running. Optional browser extension: pod setup"
 
 uninstall:
 	-systemctl --user disable --now pause-on-dictate
-	rm -f $(BINDIR)/hotkey-watch $(BINDIR)/pause-on-dictate $(UNITDIR)/pause-on-dictate.service
+	rm -f $(BINDIR)/hotkey-watch $(BINDIR)/pod $(BINDIR)/pause-on-dictate $(UNITDIR)/pause-on-dictate.service
 	rm -rf $(SHAREDIR)
 	rm -f $(foreach b,$(BROWSERS),"$(HOME)/.config/$(b)/NativeMessagingHosts/$(HOST_NAME).json")
 	-systemctl --user daemon-reload

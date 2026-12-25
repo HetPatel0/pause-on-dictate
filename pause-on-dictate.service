@@ -4,7 +4,7 @@ After=pipewire-pulse.service pulseaudio.service graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=%h/.local/bin/pause-on-dictate
+ExecStart=%h/.local/bin/pod
 Restart=always
 RestartSec=2
 

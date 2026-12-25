@@ -6,7 +6,7 @@ The browser starts this in two ways:
 One message (chrome.runtime.sendNativeMessage):
     {"source": "meet", "on": true, "detail": "...", "action": "stop"?}
     Passed to the running service through its FIFO and saved for
-    `pause-on-dictate doctor`. Replies {"ok": ...} and exits.
+    `pod doctor`. Replies {"ok": ...} and exits.
 
 Connection (chrome.runtime.connectNative), first message {"type": "connect"}:
     Stays running while the browser is open and listens on a socket in

@@ -15,5 +15,5 @@
 # Not using Hex? Tell it how to check that your tool is dictating (exit 0 = yes).
 #dictation_running() { pgrep -f 'nerd-dictation begin' >/dev/null; }
 
-# mic mode: which recording app counts (see: pause-on-dictate --list).
+# mic mode: which recording app counts (see: pod list-mic).
 #DICTATION_MATCH='nerd-dictation'
