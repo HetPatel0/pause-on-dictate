@@ -26,6 +26,7 @@ Commands:
   signal NAME on|off|stop pause or resume for your own reason (e.g. "call");
                           stop pauses without ever resuming
   list-mic                show apps recording from the microphone right now
+  uninstall               remove pod (keeps your settings file)
   help                    show this help
 EOF
 }
@@ -605,12 +606,33 @@ EOF
     ((n_warn)) && echo "Works, with $n_warn warning(s)." || echo "Everything looks good."
 }
 
+# =============================================================== uninstall ==
+cmd_uninstall() {
+    local c self=$0
+    [[ "$self" == /* ]] || self=$(command -v "$self")
+    systemctl --user disable --now pause-on-dictate 2>/dev/null
+    rm -f "$HOME/.config/systemd/user/pause-on-dictate.service"
+    systemctl --user daemon-reload
+    while IFS=$'\t' read -r _ c _; do
+        rm -f "$HOME/.config/$c/NativeMessagingHosts/$HOST_NAME.json"
+    done <<<"$BROWSERS"
+    [[ "$SHAREDIR" == */pause-on-dictate ]] && rm -rf "$SHAREDIR"
+    rm -f "${self%/*}/hotkey-watch" "${self%/*}/pause-on-dictate" "$self"
+    echo "pod is removed."
+    [[ -f "$CONFIG" ]] && echo "Your settings are still in $CONFIG"
+    echo "If you added the browser extension, remove it in the browser."
+    id -nG "$(id -un)" | grep -w input >/dev/null &&
+        echo "To stop your programs reading the keyboard: sudo gpasswd -d $(id -un) input"
+    return 0
+}
+
 # ==================================================================== main ==
 case "${1:-run}" in
     run)               cmd_run ;;
     setup)             shift; cmd_setup "$@" ;;
     doctor)            cmd_doctor ;;
     signal)            shift; cmd_signal "$@" ;;
+    uninstall)         cmd_uninstall ;;
     list-mic|--list)   printf 'CORKED\tAPP NAME\tBINARY\n'; recording_streams ;;
     help|-h|--help)    usage ;;
     *)                 usage >&2; exit 2 ;;

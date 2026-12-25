@@ -44,11 +44,7 @@ install: hotkey-watch
 	@echo "Installed and running. Optional browser extension: pod setup"
 
 uninstall:
-	-systemctl --user disable --now pause-on-dictate
-	rm -f $(BINDIR)/hotkey-watch $(BINDIR)/pod $(BINDIR)/pause-on-dictate $(UNITDIR)/pause-on-dictate.service
-	rm -rf $(SHAREDIR)
-	rm -f $(foreach b,$(BROWSERS),"$(HOME)/.config/$(b)/NativeMessagingHosts/$(HOST_NAME).json")
-	-systemctl --user daemon-reload
+	$(BINDIR)/pod uninstall
 
 # Icons are committed; rerun after editing chrome-extension/*.svg (needs ImageMagick).
 icons:

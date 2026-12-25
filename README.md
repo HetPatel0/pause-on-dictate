@@ -69,7 +69,7 @@ pod signal call stop   # stop for good
 ```bash
 pod doctor                    # find problems
 journalctl --user -u pause-on-dictate -f   # logs
-make uninstall                             # remove
+pod uninstall                              # remove
 ```
 
 MIT License
