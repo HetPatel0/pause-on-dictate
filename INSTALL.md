@@ -10,7 +10,7 @@ You are installing `pod` for the user. It pauses music while they talk. Linux on
 3. Run, as the user (not root):
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/soham901/pause-on-dictate/main/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/easelabs-in/pause-on-dictate/main/install.sh | bash
    ```
 
    If `sudo` cannot ask for a password in your shell, ask the user to run the

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Installs pod (pause-on-dictate) on Linux:
-#   curl -fsSL https://raw.githubusercontent.com/soham901/pause-on-dictate/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/easelabs-in/pause-on-dictate/main/install.sh | bash
 # Safe to run again; that is also how you update.
 # POD_SOURCE=DIR installs from a local copy instead of downloading.
 set -euo pipefail
 
-REPO=https://github.com/soham901/pause-on-dictate
+REPO=https://github.com/easelabs-in/pause-on-dictate
 
 die() { echo "pod install: $*" >&2; exit 1; }
 

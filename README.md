@@ -9,7 +9,7 @@ Needs Linux with systemd and PipeWire or PulseAudio.
 Linux only.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/soham901/pause-on-dictate/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/easelabs-in/pause-on-dictate/main/install.sh | bash
 ```
 
 It may ask for your password. If it says so, log out and in once.
@@ -17,7 +17,7 @@ It may ask for your password. If it says so, log out and in once.
 Using an AI agent? Tell it:
 
 ```
-Install pod by following https://github.com/soham901/pause-on-dictate/blob/main/INSTALL.md
+Install pod by following https://github.com/easelabs-in/pause-on-dictate/blob/main/INSTALL.md
 ```
 
 ## Use
